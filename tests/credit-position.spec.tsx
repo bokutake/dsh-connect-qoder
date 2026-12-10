@@ -174,6 +174,11 @@ describe('积分读数席位', () => {
     expect(composerCreditsRegionOf({ next: { provider: 'workbuddy' } }, scopeOf({}))).toBeUndefined()
     expect(composerCreditsRegionOf({ next: { provider: 'qoder' } }, scopeOf({}))).toBe('cn')
     expect(composerCreditsRegionOf({ next: { provider: 'qoder-global' } }, scopeOf({}))).toBe('global')
+
+    // Vision Router's `<provider>-vision` twins must resolve to the same regions,
+    // or the readout disappears as soon as 识图 is on.
+    expect(composerCreditsRegionOf({ next: { provider: 'qoder-vision' } }, scopeOf({}))).toBe('cn')
+    expect(composerCreditsRegionOf({ next: { provider: 'qoder-global-vision' } }, scopeOf({}))).toBe('global')
   })
 
   it('GATE 在设置点名的席位渲染，且只在那个席位', async () => {

@@ -2,6 +2,18 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## Unreleased
+
+### 修复：开启识图后积分读数消失
+
+**症状。** 勾上识图（Vision Router）后，输入框旁的积分读数整个消失；关掉识图又回来。
+
+**根因。** Vision Router 开启识图时会把当前会话的 provider 切到 `<provider>-vision` 孪生路由（`qoder` → `qoder-vision`，`qoder-global` → `qoder-global-vision`）。积分读数是按 provider 归属的：`selectedProviderOf()` 原样返回 provider，`composerCreditsRegionOf()` 再查区域表——孪生名不在表里，于是返回 `undefined`，整个 gate 不渲染。与用量接口、区域开关无关，是归属判定那一步落空。
+
+**修法。** 在 `selectedProviderOf()` 里把 `<provider>-vision` 回剥到源路由，只剥一层、不递归（避免把本身以 `-vision` 结尾的源路由剥成 `-vision-vision`）。其余语义（next 优先于 lastUsed、空值/非字符串判无选择）不变。
+
+**测试。** `tests/credit-position.spec.tsx` 的归属用例补两条孪生路由断言。变异验证：去掉回剥即变红。`pnpm run check` 绿（typecheck + test + build），privacy 门禁通过。
+
 ## 1.28.2 (2026-11-25)
 
 > **一处修复 + 文档。** 修 issue #3 的三处目录缺陷（刷新后不通知客户端、只读 `chat` 桶、节点发现失败无退避）；README 裁剪并拆出排障文档，并把 issue #2 的排查结论收进新的排障文档。
