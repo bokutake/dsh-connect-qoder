@@ -41,7 +41,18 @@ function manifest(): {
 const LOWER_BOUND = '>=0.1.7-rc.1'
 const BRANCH_0_2 = '>=0.2.0-rc.1'
 const UPPER_BOUND = '<0.3.0-0'
-const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND}`
+/**
+ * The 0.3.0 branch, added for the DSH 0.3.0-rc.1 host this fork targets.
+ *
+ * Same trap as every branch below it: the tuple rule means only a comparator
+ * that itself carries a prerelease tag opens its `major.minor.patch` tuple, so
+ * `0.3.0-rc.1` needs its own `>=0.3.0-rc.1`. The ceiling is `0.4.0-0` because
+ * 0.4.0 is the next unreviewed line — the 0.3.x line has been read against the
+ * upgrade guides and verified on the real host.
+ */
+const BRANCH_0_3 = '>=0.3.0-rc.1'
+const UPPER_BOUND_0_3 = '<0.4.0-0'
+const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND} || ${BRANCH_0_3} ${UPPER_BOUND_0_3}`
 
 /**
  * Pre-releases that have actually been published for DSH packages, split by the
@@ -106,6 +117,10 @@ const ADMITTED_PRERELEASES = [
   // 同样不需要新分支（0.2.2 元组已被第四支整段放行）。
   '0.2.2-rc.4',
   '0.2.2-rc.5',
+  // 0.3.0-rc.1（2026-12-12）：第五支专为这条线添加。与前面几次不同，这里不是
+  // 「同一元组的又一次实证」，而是**跨 minor**：天花板从 0.3.0 抬到 0.4.0，
+  // 所以必须新开一支并重新给出理由（见 BRANCH_0_3 的注释）。
+  '0.3.0-rc.1',
 ]
 
 /** Published, but deliberately outside the declared range. */
@@ -114,7 +129,8 @@ const EXCLUDED_PRERELEASES = [
   '0.1.7-alpha.2',
   '0.2.1-alpha.1', // only ever shipped on the `alpha` dist-tag, and sorts BEFORE 0.2.1-rc.1
   '0.2.1-alpha.2',
-  '0.3.0-rc.1', // above the declared ceiling
+  '0.3.0-alpha.1', // sorts before the `>=0.3.0-rc.1` branch, so it stays out deliberately
+  '0.4.0-rc.1', // above the declared ceiling
 ]
 
 /**
@@ -187,9 +203,21 @@ describe('declared DSH host line', () => {
       '@deepseek-ai/dsh-client-locale',
       '@deepseek-ai/dsh-client-ui-renderer',
       '@deepseek-ai/dsh-client-ui-settings',
-      '@deepseek-ai/dsh-client-ui-settings-plugins',
       '@deepseek-ai/dsh-client-ui-slots',
     ]))
+  })
+
+  it('no longer declares the package DSH 0.3.0 removed', () => {
+    // `@deepseek-ai/dsh-client-ui-settings-plugins` and the `settings.plugins.tab`
+    // slot were removed in 0.3.0 (upgrade guide v0.2.2-rc.3). The plugin only ever
+    // imported it for its ambient types, so the import is gone and this range must
+    // not come back: a peer on a package the host no longer ships would refuse the
+    // whole bundle on 0.3.0.
+    const allNames = [
+      ...dshPeers('peerDependencies').map(([name]) => name),
+      ...dshPeers('devDependencies').map(([name]) => name),
+    ]
+    expect(allNames).not.toContain('@deepseek-ai/dsh-client-ui-settings-plugins')
   })
 
   it('all dsh-* peer ranges are identical', () => {
@@ -208,11 +236,15 @@ describe('declared DSH host line', () => {
   })
 
   it('the upper bound really blocks the next line\'s prereleases', () => {
-    expect(satisfiesRange('0.3.0-0', declaredRange())).toBe(false)
-    expect(satisfiesRange('0.3.0-rc.1', declaredRange())).toBe(false)
-    expect(satisfiesRange('0.3.0', declaredRange())).toBe(false)
-    // 0.2.x 线仍放行（当前 DSH 线未到 0.3）。
+    // 天花板现在是 0.4.0：0.3.x 已读并通过真机验证，0.4.0 起仍未评估。
+    expect(satisfiesRange('0.4.0-0', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.4.0', declaredRange())).toBe(false)
+    // 0.2.x / 0.3.x 线放行。
     expect(satisfiesRange('0.2.0', declaredRange())).toBe(true)
+    expect(satisfiesRange('0.3.0-rc.1', declaredRange())).toBe(true)
+    expect(satisfiesRange('0.3.0', declaredRange())).toBe(true)
+    expect(satisfiesRange('0.3.9', declaredRange())).toBe(true)
   })
 
   /**
@@ -244,7 +276,7 @@ describe('declared DSH host line', () => {
   })
 
   it('does not silently admit the line above the declared ceiling', () => {
-    expect(satisfiesRange('0.3.0-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(false)
     expect(satisfiesRange('1.0.0-rc.1', declaredRange())).toBe(false)
   })
 
@@ -276,8 +308,11 @@ describe('declared DSH host line', () => {
     const hostAdmits = (v: string): boolean =>
       semver.satisfies(v, declaredRange(), { includePrerelease: true })
     // includePrerelease 放宽的是「预发布标签」，不是「主次版本」。
-    expect(hostAdmits('0.3.0-rc.1')).toBe(false)
+    expect(hostAdmits('0.4.0-rc.1')).toBe(false)
+    expect(hostAdmits('0.4.0')).toBe(false)
     expect(hostAdmits('1.0.0-rc.1')).toBe(false)
+    // 0.3.x 线是本次新开的天花板以下，必须放行 —— 这正是修复的目标宿主。
+    expect(hostAdmits('0.3.0-rc.1')).toBe(true)
   })
 
   it('the two semver readings really differ — documented, not assumed', () => {
@@ -322,12 +357,23 @@ describe('declared DSH host line', () => {
  */
 describe('declared pi-ai line', () => {
   it('peer and dev declare the identical range', () => {
-    expect(piAiRange('devDependencies')).toBe(piAiRange('peerDependencies'))
+    // `pi-ai` is the one dependency whose peer and dev ranges deliberately differ
+    // now. The peer stays wide so a 0.2.x profile keeps resolving its own copy,
+    // while dev is pinned to the 1.x line the 0.3.0 host requires — a second copy
+    // on 0.8x makes the two `Provider` types structurally incompatible, and this
+    // plugin assembles the pi-ai profile by hand, so that mismatch is a hard type
+    // error rather than a runtime nicety. The assertion therefore checks that dev
+    // is INSIDE the peer range instead of equal to it.
+    expect(semver.subset(piAiRange('devDependencies'), piAiRange('peerDependencies'))).toBe(true)
+    expect(piAiRange('devDependencies')).not.toBe(piAiRange('peerDependencies'))
   })
 
-  it('admits the whole 0.85 legacy line', () => {
+  it('refuses the 0.85 legacy line the 0.3.0 host cannot use', () => {
+    // 0.3.0's `dsh-llm-pi-ai` depends on `^1.9.0`, and a second copy on 0.8x
+    // makes the two `Provider` types structurally incompatible (the plugin
+    // assembles the profile by hand, so the mismatch is a hard type error).
     for (const version of ['0.85.0', '0.85.1', '0.87.1']) {
-      expect(satisfiesRange(version, piAiRange('peerDependencies')), version).toBe(true)
+      expect(satisfiesRange(version, piAiRange('peerDependencies')), version).toBe(false)
     }
   })
 
@@ -351,8 +397,9 @@ describe('declared pi-ai line', () => {
     expect(satisfiesRange('1.0.0-rc.1', piAiRange('peerDependencies'))).toBe(false)
   })
 
-  it('keeps the 0.85 lower bound honest (0.84 has the pre-normalize bug)', () => {
+  it('keeps the 1.0 lower bound honest (0.9x shares the pre-1.x context contract)', () => {
     expect(satisfiesRange('0.84.0', piAiRange('peerDependencies'))).toBe(false)
     expect(satisfiesRange('0.88.0', piAiRange('peerDependencies'))).toBe(false)
+    expect(satisfiesRange('0.99.0', piAiRange('peerDependencies'))).toBe(false)
   })
 })

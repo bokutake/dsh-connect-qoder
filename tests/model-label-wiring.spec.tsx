@@ -25,10 +25,11 @@
  * escaping the microtask, and the published view reflects the deferred outcome.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots'
+import { slotsClientBundle } from './slots-client-bundle.ts'
 import type { Context } from '@deepseek-ai/cordis'
 
 const SLOT = 'conversation.input.model.label'
+const { SlotCore } = slotsClientBundle()
 
 /** A `slots` service backed by the REAL core, with an inject that can defer. */
 function slotsFixture(options: { kind: 'single' | 'keyed', defer: boolean }) {
