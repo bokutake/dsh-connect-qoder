@@ -76,11 +76,23 @@ const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
  * 50 is the Azure OpenAI limit the host aligned to; `10` is the host's default
  * offload step (rewrites the request prefix once per ten new images rather than
  * once per image). Raise the bound only against a measured gateway limit.
+ *
+ * `requestImageBudgetCount` replaced `requestImageMaxBytes` in host 0.3.0: the
+ * per-image hard cap is no longer a field of its own, it is
+ * `maxRequestImageBytes / requestImageBudgetCount`, floored to a base64 triple.
+ * The two members are equivalent only at the value chosen here — 20_971_520 / 20
+ * is exactly the 1_048_576 this route has always sent — so the divisor is part
+ * of the same budget decision, not a tunable knob.
  */
 const REQUEST_IMAGE_BUDGETS = {
   maxRequestImageBytes: 20_971_520,
   requestImagePixelBudget: 4_194_304,
-  requestImageMaxBytes: 1_048_576,
+  // DSH 0.3.0 dropped the fixed `requestImageMaxBytes` and derives the per-image
+  // cap as `maxRequestImageBytes / requestImageBudgetCount`. Pinning the divisor
+  // at 20 keeps the exact 1 MiB per-image cap this route always had
+  // (20_971_520 / 20 = 1_048_576); a default divisor would have silently widened
+  // it to 1 MiB only by coincidence on this one value.
+  requestImageBudgetCount: 20,
   maxRequestImages: 50,
   imageOffloadCountQuantum: 10,
 } as const
