@@ -2,7 +2,9 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## Unreleased
+## 1.28.3 (2026-12-13)
+
+> 由 [@SoulZhou](https://github.com/SoulZhou) 在 [#5](https://github.com/bokutake/dsh-connect-qoder/pull/5) 中提交。
 
 ### 修复：开启识图后积分读数消失
 
