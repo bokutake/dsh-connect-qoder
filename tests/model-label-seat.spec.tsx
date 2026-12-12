@@ -23,7 +23,7 @@
  * 所以约束是宿主的，不是这份用例编的。
  */
 import { describe, expect, it } from 'vitest'
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots'
+import { slotsClientBundle } from './slots-client-bundle.ts'
 import {
   declaredSlotKind,
   type ModelLabelSeatKind,
@@ -33,6 +33,7 @@ import {
 import { QODER_MODEL_LABEL_PROVIDERS, QODER_MODEL_LABEL_PRIORITY, QODER_MODEL_LABEL_SLOT } from '../src/client/QoderModelLabel.tsx'
 
 const SLOT = QODER_MODEL_LABEL_SLOT
+const { SlotCore } = slotsClientBundle()
 
 /** 一处可以抢格的地方；只在**类型**上收窄。 */
 interface ClaimableSlot {
