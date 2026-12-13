@@ -80,19 +80,31 @@ const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
  * `requestImageBudgetCount` replaced `requestImageMaxBytes` in host 0.3.0: the
  * per-image hard cap is no longer a field of its own, it is
  * `maxRequestImageBytes / requestImageBudgetCount`, floored to a base64 triple.
- * The two members are equivalent only at the value chosen here — 20_971_520 / 20
- * is exactly the 1_048_576 this route has always sent — so the divisor is part
- * of the same budget decision, not a tunable knob.
+ * The host computes it as
+ *
+ * ```js
+ * Math.floor(maxRequestImageBytes / requestImageBudgetCount / 4) * 3
+ * ```
+ *
+ * (`dsh-llm-pi-ai`, image-policy) and then takes the minimum with
+ * `maxImageBytes ?? catalogBytes ?? 1_048_576`. The `/4*3` is the base64
+ * expansion factor, so dividing the aggregate budget by 20 does **not** yield
+ * the 1_048_576 this route has always sent: it yields 786_432, a 25% loss.
+ * 15 is the divisor that reproduces 1 MiB — `floor(20_971_520 / 15 / 4) * 3`
+ * = 1_048_575, one byte under and indistinguishable after base64 flooring.
+ * The divisor is therefore part of the same budget decision, not a tunable
+ * knob: raising it silently shrinks every image.
  */
 const REQUEST_IMAGE_BUDGETS = {
   maxRequestImageBytes: 20_971_520,
   requestImagePixelBudget: 4_194_304,
   // DSH 0.3.0 dropped the fixed `requestImageMaxBytes` and derives the per-image
-  // cap as `maxRequestImageBytes / requestImageBudgetCount`. Pinning the divisor
-  // at 20 keeps the exact 1 MiB per-image cap this route always had
-  // (20_971_520 / 20 = 1_048_576); a default divisor would have silently widened
-  // it to 1 MiB only by coincidence on this one value.
-  requestImageBudgetCount: 20,
+  // cap as `floor(maxRequestImageBytes / requestImageBudgetCount / 4) * 3`.
+  // 15 is the value that reproduces the 1 MiB per-image cap this route has always
+  // sent (`floor(20_971_520 / 15 / 4) * 3` = 1_048_575); the host default of 20
+  // would silently shrink it to 768 KiB. Do not bump this without re-deriving the
+  // cap: the aggregate budget stays fixed, so a larger divisor means smaller images.
+  requestImageBudgetCount: 15,
   maxRequestImages: 50,
   imageOffloadCountQuantum: 10,
 } as const

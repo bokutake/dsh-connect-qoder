@@ -38,8 +38,17 @@ function manifest(): {
  * 见 awesome-dsh-plugin contributing.md「peer range without an explicit
  * prerelease branch」一条。
  */
-const LOWER_BOUND = '>=0.1.7-rc.1'
-const BRANCH_0_2 = '>=0.2.0-rc.1'
+/**
+ * The declared floor is **0.2.1-rc.1**, not 0.1.7.
+ *
+ * 1.1.3 修正：pi-ai 的 peer 下界从 `>=1.0.0` 抬到 `>=1.1.0`（0.2.0 宿主装的仍是
+ * 0.85，声明 1.x 等于「声称支持、实际装不上」）。而 0.1.7 / 0.2.0 两条线恰好是
+ * 用 0.85 的那两条，于是它们必须同时离开 dsh-* 的声明——否则 `engines` 与 peer
+ * 自相矛盾，而那正是本次评审的 P1。
+ *
+ * 结论：**engines.dsh 与 dsh-* peer 从此完全同值**，两者都只用下面两支。
+ */
+const BRANCH_0_2_1 = '>=0.2.1-rc.1'
 const UPPER_BOUND = '<0.3.0-0'
 /**
  * The 0.3.0 branch, added for the DSH 0.3.0-rc.1 host this fork targets.
@@ -52,7 +61,13 @@ const UPPER_BOUND = '<0.3.0-0'
  */
 const BRANCH_0_3 = '>=0.3.0-rc.1'
 const UPPER_BOUND_0_3 = '<0.4.0-0'
-const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND} || ${BRANCH_0_3} ${UPPER_BOUND_0_3}`
+/**
+ * Two branches, deliberately. `>=0.2.1-rc.1` opens the whole `0.2.1` tuple and —
+ * under the host gate's `includePrerelease` — every later 0.2.x prerelease too,
+ * so no per-patch branch is needed (see the `host gate` cases below). The old
+ * `>=0.2.2-rc.1` branch was redundant with it for npm too and is gone.
+ */
+const DECLARED_RANGE = `${BRANCH_0_2_1} ${UPPER_BOUND} || ${BRANCH_0_3} ${UPPER_BOUND_0_3}`
 
 /**
  * Pre-releases that have actually been published for DSH packages, split by the
@@ -90,10 +105,9 @@ const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} 
  * rc.1，插件支持 0.2.1 线就是从 rc.1 开始的，且桌面端从未发布过 0.2.1-alpha。
  */
 const ADMITTED_PRERELEASES = [
-  '0.1.7-rc.1',
-  '0.1.7-rc.2',
-  '0.2.0-rc.1',
-  '0.2.0-rc.2',
+  // 0.1.7-rc.* 与 0.2.0-rc.* 从 1.1.3 起**有意移出**：它们的宿主装 pi-ai 0.85，
+  // 而 peer 已收到 `>=1.1.0`。放行一个装不上的宿主等于撒谎，所以这两条线与
+  // 对应的 dsh-* 分支一起离开声明。见 EXCLUDED_PRERELEASES 里的反向断言。
   // 桌面端 0.2.1-rc.1：宿主升级到这一版之后才被发现判 false。
   '0.2.1-rc.1',
   // 0.2.1-rc.2 / rc.3 / rc.4 / rc.5：桌面端继续沿同一条 rc 线推进
@@ -103,20 +117,10 @@ const ADMITTED_PRERELEASES = [
   '0.2.1-rc.3',
   '0.2.1-rc.4',
   '0.2.1-rc.5',
-  // 0.2.2 元组：桌面端升到 0.2.2-rc.1（2026-11-05）。补了第四支才放行 ——
-  // 与 0.2.1 同一个坑：`>=0.2.1-rc.1` 只对 `0.2.1` 元组开口。
-  '0.2.2-rc.1',
-  // 0.2.2-rc.2（2026-11-12）：**同元组，不需要新分支**。第四支的比较符
-  // `>=0.2.2-rc.1` 自带预发布标签，于是整个 `0.2.2` 元组都开闸 ——
-  // 这条用例正是为了证明「补齐到 rc.1 就够了」这个判断，别再手工追加。
-  '0.2.2-rc.2',
-  // 0.2.2-rc.3（2026-11-13）：同上。这一条是**第二次**实证同一个判断，不是
-  // 又一个待办 —— 同一元组内再开分支会与第四支重复，反而不说明任何事。
-  '0.2.2-rc.3',
-  // 0.2.2-rc.4 / rc.5（2026-11-19）：**第三次**实证同一个判断。当前宿主是 rc.5，
-  // 同样不需要新分支（0.2.2 元组已被第四支整段放行）。
-  '0.2.2-rc.4',
-  '0.2.2-rc.5',
+  // 0.2.2-rc.* 在 1.1.3 起由**裸 semver 拒、宿主门禁放行**：删掉
+  // `>=0.2.2-rc.1` 那一支后它不再被 npm 放行，但 `>=0.2.1-rc.1` 在
+  // `includePrerelease` 下覆盖整条 0.2.x。所以它们进了 UNGATED_PRERELEASES，
+  // 由 `host gate` 与「两套语义」两组用例从两侧夹住。桌面端 0.2.2-rc.5 仍能加载。
   // 0.3.0-rc.1（2026-12-12）：第五支专为这条线添加。与前面几次不同，这里不是
   // 「同一元组的又一次实证」，而是**跨 minor**：天花板从 0.3.0 抬到 0.4.0，
   // 所以必须新开一支并重新给出理由（见 BRANCH_0_3 的注释）。
@@ -125,8 +129,18 @@ const ADMITTED_PRERELEASES = [
 
 /** Published, but deliberately outside the declared range. */
 const EXCLUDED_PRERELEASES = [
-  '0.1.7-alpha.1', // older than the lower bound
+  // 0.1.7 / 0.2.0 lines: dropped on purpose in 1.1.3 because their host ships
+  // pi-ai 0.85 while the peer now requires >=1.1.0. Declaring them would claim
+  // support the install cannot honour. Reverse-asserted so a future widening
+  // has to come back here and justify itself.
+  '0.1.7-alpha.1',
   '0.1.7-alpha.2',
+  '0.1.7-rc.1',
+  '0.1.7-rc.2',
+  '0.1.7',
+  '0.2.0-rc.1',
+  '0.2.0-rc.2',
+  '0.2.0',
   '0.2.1-alpha.1', // only ever shipped on the `alpha` dist-tag, and sorts BEFORE 0.2.1-rc.1
   '0.2.1-alpha.2',
   '0.3.0-alpha.1', // sorts before the `>=0.3.0-rc.1` branch, so it stays out deliberately
@@ -144,7 +158,13 @@ const EXCLUDED_PRERELEASES = [
  * 漏洞。用**反向**断言（必须判 false）记录，于是哪天有人把范围放宽到能覆盖它们，
  * 这条会红，逼着更新这张表并说明理由。
  */
-const UNGATED_PRERELEASES = ['0.2.3-rc.1', '0.2.9-rc.1']
+/**
+ * 1.1.3: `0.2.2-rc.*` joins this list because the redundant `>=0.2.2-rc.1`
+ * branch was removed. They are still loadable — the host gate admits them — but
+ * `npm install` / `pnpm add` will refuse the peer. That is the same
+ * npm-strict / host-lenient split this file has documented since 1.1.2.
+ */
+const UNGATED_PRERELEASES = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-rc.1', '0.2.9-rc.1']
 
 /** pi-ai is a peer for the SAME reason but a DIFFERENT version line. */
 const PI_AI = '@earendil-works/pi-ai'
@@ -182,6 +202,35 @@ function declaredRange(): string {
   const only = [...ranges][0]
   if (only === undefined) throw new Error('no dsh-* peer dependency declared')
   return only
+}
+
+/**
+ * The `engines.dsh` range, which the host reads **instead of** the peers.
+ *
+ * `dsh-app-boot`'s `unmetRequirements` returns `{"engines.dsh": range}` and
+ * stops — peers are never consulted once this field exists. That makes it the
+ * single most dangerous field in the manifest to get wrong, and until 1.1.3
+ * this suite never read it at all (it only ever asserted the peer strings).
+ */
+function enginesDshRange(): string {
+  const manifest_ = JSON.parse(
+    readFileSync(fileURLToPath(new URL('package.json', repoRoot)), 'utf8'),
+  ) as { engines?: { dsh?: unknown } }
+  const range = manifest_.engines?.dsh
+  if (typeof range !== 'string') throw new Error('engines.dsh is missing or not a string')
+  return range
+}
+
+/**
+ * Answer "does the *host gate* admit this version" — the real predicate.
+ *
+ * Unlike {@link satisfiesRange}, which models what npm/pnpm resolve, this adds
+ * `includePrerelease: true` exactly as `dsh-app-boot` does. Both readings are
+ * asserted separately throughout this file on purpose: they disagree, and a
+ * review that mixes them up draws the wrong conclusion about compatibility.
+ */
+function hostGateAdmits(version: string, range: string): boolean {
+  return semver.satisfies(version, range, { includePrerelease: true })
 }
 
 describe('declared DSH host line', () => {
@@ -229,10 +278,13 @@ describe('declared DSH host line', () => {
     expect([...devRanges]).toEqual([DECLARED_RANGE])
   })
 
-  it('the lower bound admits the current 0.1.7 line', () => {
-    expect(satisfiesRange('0.1.7-rc.1', declaredRange())).toBe(true)
-    expect(satisfiesRange('0.1.7-rc.2', declaredRange())).toBe(true)
-    expect(satisfiesRange('0.1.7', declaredRange())).toBe(true)
+  it('the floor is 0.2.1-rc.1 — the oldest host whose pi-ai the peer accepts', () => {
+    // 1.1.3: the floor moved up from 0.1.7 to 0.2.1-rc.1 so that engines.dsh and
+    // the dsh-* peers finally agree with the pi-ai peer floor (>=1.1.0). 0.1.7 and
+    // 0.2.0 hosts ship pi-ai 0.85 and therefore cannot load this plugin at all.
+    expect(satisfiesRange('0.2.1-rc.1', declaredRange())).toBe(true)
+    expect(satisfiesRange('0.1.7-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.2.0-rc.1', declaredRange())).toBe(false)
   })
 
   it('the upper bound really blocks the next line\'s prereleases', () => {
@@ -240,11 +292,13 @@ describe('declared DSH host line', () => {
     expect(satisfiesRange('0.4.0-0', declaredRange())).toBe(false)
     expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(false)
     expect(satisfiesRange('0.4.0', declaredRange())).toBe(false)
-    // 0.2.x / 0.3.x 线放行。
-    expect(satisfiesRange('0.2.0', declaredRange())).toBe(true)
+    // 0.2.1+ / 0.3.x 线放行。0.2.0 与更早已经移出声明（见 floor 用例）。
+    expect(satisfiesRange('0.2.1', declaredRange())).toBe(true)
+    expect(satisfiesRange('0.2.9', declaredRange())).toBe(true)
     expect(satisfiesRange('0.3.0-rc.1', declaredRange())).toBe(true)
     expect(satisfiesRange('0.3.0', declaredRange())).toBe(true)
     expect(satisfiesRange('0.3.9', declaredRange())).toBe(true)
+    expect(satisfiesRange('0.2.0', declaredRange())).toBe(false)
   })
 
   /**
@@ -340,6 +394,71 @@ describe('declared DSH host line', () => {
 })
 
 /**
+ * `engines.dsh` 与 dsh-* peer 的关系。
+ *
+ * 这组用例的存在理由是一次真实评审争议：有人读 `dsh-app-boot` 源码后断言
+ * `engines.dsh` 用的是**裸** `satisfies()`，于是「两支 0.2.x 分支」会漏掉
+ * 0.2.1 / 0.2.2，合并后「全量用户掉线」。实际 `unmetRequirements` 调的是
+ * `satisfies(runtimeVersion, range)`，而它内部固定带 `includePrerelease: true`。
+ *
+ * 争议之所以能发生，是因为**此前没有任何用例读过 `engines.dsh`**——两边都可以
+ * 各说各话。这组用例把它钉住：三种语义（npm 裸读、宿主门禁、字段同值）分别断言，
+ * 任何一边变化都会红。
+ */
+describe('engines.dsh against the host gate', () => {
+  it('is declared at all — the host reads it instead of the peers', () => {
+    // 缺这个字段时宿主会退回逐条比对 peer；一旦存在，peer 完全不再参与判定。
+    expect(typeof enginesDshRange()).toBe('string')
+    expect(enginesDshRange().length).toBeGreaterThan(0)
+  })
+
+  it('is identical to the dsh-* peer range — one declaration, one truth', () => {
+    // P1 的教训：两处写不同值时，其中一处必然是谎话。0.1.7/0.2.0 那两支一度
+    // 只留在 peer 里，于是 engines 声称支持、pi-ai peer 却装不上，互相打脸。
+    expect(enginesDshRange()).toBe(declaredRange())
+  })
+
+  it('host gate admits every host line the peers admit', () => {
+    // 两侧读法的交叉校验：宿主门禁放行的集合必须涵盖 peer 放行的集合，否则
+    // 「npm 装得上但宿主不要」，正是 0.3.0 被整包跳过的那种表现。
+    const candidates = [
+      ...ADMITTED_PRERELEASES,
+      ...UNGATED_PRERELEASES,
+      '0.2.1',
+      '0.2.9',
+      '0.3.0-rc.1',
+      '0.3.0',
+    ]
+    for (const version of candidates) {
+      expect(hostGateAdmits(version, enginesDshRange()), `engines must admit ${version}`).toBe(true)
+    }
+  })
+
+  it('host gate refuses the lines that were deliberately dropped and the next ceiling', () => {
+    for (const version of ['0.1.7-rc.1', '0.2.0-rc.1', '0.4.0-0', '0.4.0-rc.1', '0.4.0', '1.0.0-rc.1']) {
+      expect(hostGateAdmits(version, enginesDshRange()), `engines must refuse ${version}`).toBe(false)
+    }
+  })
+
+  it('the two semver readings genuinely differ on a 0.2.2 prerelease', () => {
+    // 把争议本身钉成断言：`0.2.2-rc.5` 在裸 semver 下被拒、在宿主门禁下被放行。
+    // 谁再拿裸 semver 的 false 去论证「宿主会拒」，这条用例会立刻指出他混了两套语义。
+    expect(satisfiesRange('0.2.2-rc.5', enginesDshRange())).toBe(false)
+    expect(hostGateAdmits('0.2.2-rc.5', enginesDshRange())).toBe(true)
+  })
+
+  it('no dsh-version branch leaks into a non-dsh peer (cordis is 4.x)', () => {
+    // P3：`@deepseek-ai/cordis` 曾被追加 `|| >=0.3.0-rc.1 <0.4.0-0` —— 那是给
+    // dsh-* 用的版本线，而 cordis 走 4.x，这支既不可满足也无意义，属于复制粘贴
+    // 残留。它不会让任何东西坏掉，但会让下一个读清单的人以为存在一条 0.3 的
+    // cordis 线。钉住它，避免再被"顺手补一支"。
+    const cordis = manifest().peerDependencies?.['@deepseek-ai/cordis']
+    expect(cordis).toBeDefined()
+    expect(cordis).not.toMatch(/0\.[0-9]+\.[0-9]+-rc\./)
+  })
+})
+
+/**
  * pi-ai 的 peer 范围：**另一条版本线，单独守**。
  *
  * 0.2.1-rc.1 宿主把 pi-ai 从 0.85 换成了 **1.x**（`dsh-llm-pi-ai` 的 dependencies
@@ -377,10 +496,17 @@ describe('declared pi-ai line', () => {
     }
   })
 
-  it('admits the 1.x major the 0.2.1 host ships', () => {
-    // 回归：旧范围 `<0.88.0` 把整条 1.x 判 false。宿主 0.2.1-rc.1 装的是 1.x。
-    for (const version of ['1.0.0', '1.0.2', '1.1.0', '1.3.0', '1.99.0']) {
+  it('admits the 1.x major from 1.1.0, the oldest host that ships it', () => {
+    // 回归：旧范围 `<0.88.0` 把整条 1.x 判 false。宿主 0.2.1-rc.1 装的是 ^1.1.0。
+    // 1.1.3: the floor moved 1.0.0 -> 1.1.0 so the peer matches what the oldest
+    // still-supported host (0.2.1-rc.1) actually installs. 1.0.x is never shipped
+    // by any host line this plugin declares, so admitting it only widened the
+    // promise without a host to test it on.
+    for (const version of ['1.1.0', '1.3.0', '1.10.0', '1.99.0']) {
       expect(satisfiesRange(version, piAiRange('peerDependencies')), version).toBe(true)
+    }
+    for (const version of ['1.0.0', '1.0.2']) {
+      expect(satisfiesRange(version, piAiRange('peerDependencies')), version).toBe(false)
     }
   })
 
