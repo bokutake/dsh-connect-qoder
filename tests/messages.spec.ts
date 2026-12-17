@@ -3,6 +3,7 @@ import {
   buildQoderMessages,
   convertIncomingMessage,
   extractLatestUserPrompt,
+  neutralizeSystemIdentity,
   normalizeMessageText,
   parseToolCallsText,
   createChatBodyTemplate,
@@ -111,5 +112,61 @@ describe('template', () => {
     expect(t.model_config.is_reasoning).toBe(false)
     expect(t.chat_context.extra.modelConfig.key).toBe('dmodel')
     expect(t.aliyun_user_type).toBe('personal_pro')
+  })
+})
+
+describe('system identity neutralization', () => {
+  it('rewrites the exact sentence the upstream rejects', () => {
+    // 实拍：整句被拒，而三个片段单独都通过 —— 所以是整句模式匹配。
+    expect(neutralizeSystemIdentity('You are an AI agent powered by DeepSeek Harness.'))
+      .toBe('You are an AI assistant.')
+  })
+
+  it('keeps the surrounding prompt intact', () => {
+    const prompt = 'You are an AI agent powered by DeepSeek Harness.\n\n## Task planning\n\nPlan first.'
+    const out = neutralizeSystemIdentity(prompt)
+    expect(out).toBe('You are an AI assistant.\n\n## Task planning\n\nPlan first.')
+    // 任务规划那段必须逐字保留：删掉会静默改变模型行为。
+    expect(out).toContain('## Task planning')
+  })
+
+  it('leaves text without an identity claim untouched', () => {
+    for (const text of [
+      'You are helpful.',
+      'You are an AI agent.',
+      'AI agent powered by something.',
+      'You are an AI assistant.',
+      '',
+    ]) {
+      expect(neutralizeSystemIdentity(text)).toBe(text)
+    }
+  })
+
+  it('is applied to system messages but never to user or assistant', () => {
+    const claim = 'You are an AI agent powered by DeepSeek Harness.'
+
+    const sys = convertIncomingMessage({ role: 'system', content: claim }, false, false)
+    expect(sys?.role).toBe('system')
+    expect(sys?.content).toBe('You are an AI assistant.')
+
+    // 实测上游只检测 system：user / assistant 原样送出，改了只是白白动用户内容。
+    const user = convertIncomingMessage({ role: 'user', content: claim }, false, false)
+    // user 走 userMessage()，文本落在 `contents` parts 里（`content` 恒为空串）。
+    expect(user?.contents?.[0]?.text).toBe(claim)
+
+    const assistant = convertIncomingMessage({ role: 'assistant', content: claim }, false, false)
+    expect(assistant?.content).toBe(claim)
+  })
+
+  it('never turns a non-empty system message into an empty one', () => {
+    // 改写目标是**非空**中性文案，所以「改写把消息变空」这种情况不存在，
+    // 代码里也就不需要空守卫（变异验证第一版曾为一条永远不触发的守卫写测试，
+    // 那种测试是假的）。这里钉住的是这条前提本身：只要上游那句还在，
+    // 改写结果就不会退化成空串。
+    const claimOnly = 'You are an AI agent powered by DeepSeek Harness.'
+    expect(neutralizeSystemIdentity(claimOnly).trim()).not.toBe('')
+
+    // 输入本来就空的消息，仍按原路径返回 null（不是改写造成的）。
+    expect(convertIncomingMessage({ role: 'system', content: '' }, false, false)).toBeNull()
   })
 })

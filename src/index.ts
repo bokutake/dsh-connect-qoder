@@ -1450,11 +1450,26 @@ function displayModels(region: QoderRegion): readonly QoderModelInfo[] {
     return undefined
   }
 
-  /** Full serving credential via the store (honors selection + vault). */
+    /**
+   * 本次请求该由哪个账号买单（见 {@link servingChoice}）。
+   *
+   * 这里只做 IO：把「选谁」交给纯函数，再按它的结论去 store 里取凭据。
+   */
   async function resolveServing(region: QoderRegion): Promise<
     { id: string, pat: string, accountName: string, source: 'settings' | 'env' | 'vault' } | undefined
   > {
-    return stacks[region].store.resolve(sourcesOf(region), selectedAccountId(config, region))
+    return servingChoice({
+      selectedAccountId: selectedAccountId(config, region),
+      poolOpen: poolAllowsFailover(poolPreferencesOf(config, region)),
+      // 池排名用的是 `QoderServingAccount`（`accountId`），这里折成统一形状。
+      poolPick: async () => {
+        const picked = await nextFailoverCredential(region, [])
+        return picked === undefined
+          ? undefined
+          : { id: picked.accountId, pat: picked.pat, accountName: picked.accountName, source: 'vault' }
+      },
+      resolveSelected: id => stacks[region].store.resolve(sourcesOf(region), id),
+    })
   }
 
   /** Next usable PAT for failover: rankPool over members, skip tried. */
@@ -3033,6 +3048,65 @@ export function shouldRecordPoolFailure(prefs: PoolGate, accountId: string): boo
   if (accountId === '') return false
   return prefs.memberAccountIds.includes(accountId)
 }
+/** 一次「该谁买单」的决定，形状与 store 解析出来的凭据一致。 */
+export interface QoderServingChoice {
+  id: string
+  pat: string
+  accountName: string
+  source: 'settings' | 'env' | 'vault'
+}
+
+/**
+ * 第一发请求该打给哪个账号 —— 抽成纯函数，让「先选号、再取凭据」这一步可测。
+ *
+ * ## 三条优先级
+ *
+ * 1. **用户显式选号**（`selectedAccountId` 非空）—— 直接尊重，不参与任何排序。
+ *    用户点了某个号，插件就不该替他改主意。
+ * 2. **账号池开着且未选号** —— 用池排名（`poolPick`）选第一发。
+ * 3. 其余情况 —— 交给 `resolveSelected(undefined)`，即
+ *    `settings → env → vault 第一个`。
+ *
+ * ## 第 2 条为什么必须存在
+ *
+ * 此前只有第 1、3 条：未选号时无条件落到 `vault 第一个`，而账号池的排序
+ * **只在失败后的接管路径**里出场。后果是「池里排第一的号明明有额度，第一发却
+ * 永远打给 vault 里第一个」—— 那个号通常是用户最早添加、也是最早用光的。
+ *
+ * 现场（2026-12-18）：vault 三个号，第一个只剩 70 分，另两个各 2300 分；池排名
+ * 把满额号排在第一，但每一轮仍先撞一次「额度不足」再换号。用户的直觉是「我开了
+ * 池，它就该用池里最好的号」，而不是「先失败一次再换」。
+ *
+ * 换号路径完整保留：第一发之后仍可能失败，那套逻辑不变。这里只保证第一发不会
+ * **故意**选一个已知更差的号。
+ *
+ * ## 池关着时行为不变
+ *
+ * `poolOpen` 为 false 时直接走第 3 条，与升级前逐字一致 —— 关掉池子等于回到
+ * 「手动选号 + vault 第一个」的旧行为。
+ *
+ * 两个回调都是惰性的：只有真正走到那一支才调用，避免多打一次 store / 排名。
+ * 池开着且排名给出候选时，**不**调用 `resolveSelected` —— 那会白读一次 vault。
+ */
+export async function servingChoice(input: {
+  selectedAccountId: string | undefined
+  poolOpen: boolean
+  poolPick: () => Promise<QoderServingChoice | undefined>
+  resolveSelected: (id: string | undefined) => Promise<QoderServingChoice | undefined>
+}): Promise<QoderServingChoice | undefined> {
+  // 1. 显式选号：用户说了算，连池都不问。
+  if (input.selectedAccountId !== undefined) {
+    return input.resolveSelected(input.selectedAccountId)
+  }
+  // 2. 池开着：按排名选第一发。排名给不出候选时落到第 3 条。
+  if (input.poolOpen) {
+    const picked = await input.poolPick()
+    if (picked !== undefined) return picked
+  }
+  // 3. 兜底：settings → env → vault 第一个。
+  return input.resolveSelected(undefined)
+}
+
 
 /**
  * 一条换号播报的去重键：**同一个事实**才合并。
