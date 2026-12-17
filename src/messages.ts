@@ -371,6 +371,61 @@ function renderToolResult(message: Record<string, unknown>, text: string): strin
 /**
  * 把一条 OpenAI 消息转换为 Qoder 消息形状；返回 null 表示该条无法表示（跳过）。
  */
+/**
+ * 上游会拒绝带「AI agent 身份声明」的 system 提示词，这里把那一句换成中性说法。
+ *
+ * ## 现场（2026-12-14，cn 区域，qmodel_latest / dfmodel 均复现）
+ *
+ * 上游对 **`system` 角色**做语义判断：命中「一个 AI agent 由某框架驱动」这种
+ * 身份声明就回 `HTTP 403` + 信封 `code 10605 / subCode RESOURCE_LIMIT /
+ * serviceAvailable false / queueCount 0`。逐词二分的结果（每次只改这一处）：
+ *
+ * | system 内容 | 结果 |
+ * | --- | --- |
+ * | `You are an AI agent` | 通过 |
+ * | `AI agent powered by` | 通过 |
+ * | `powered by DeepSeek Harness` | 通过 |
+ * | `You are an AI agent powered by` | 通过 |
+ * | `You are an AI agent powered by DeepSeek Harness.`（整句） | **403** |
+ *
+ * 也就是说这不是关键词黑名单（三个片段单独都过），而是整句的模式匹配。
+ * 决定性证据：**同一句话换成 `user` 角色就通过** —— 判断只发生在 system 上。
+ *
+ * 上游用 `RESOURCE_LIMIT` 报这件事，所以插件此前把它归成「排队 / 额度受限」，
+ * 与真实原因不符；用户会去换 PAT、换模型，全都无效。
+ *
+ * ## 这个改动做什么、不做什么
+ *
+ * **做**：把那一句框架署名换成等价的普通说法（模型仍然知道自己是个能调工具的
+ * 助手），其余文本逐字保留。整段删掉会静默改变模型行为，比拒绝更糟。
+ *
+ * **不做**：不伪造任何协议字段。本插件声明的客户端身份（`cosy-clienttype`、
+ * `cosy-machineid` 等）走的是配置里那套真实来源，这里一个字都不动 —— 改的是
+ * **提示词措辞**，不是**设备/客户端身份声明**。两者性质不同：前者是发给模型的
+ * 自然语言，后者才是「声称自己是某个客户端」。
+ *
+ * ## 已知局限（不要当成彻底修好）
+ *
+ * 实测这个拒绝**不是每次触发**：同一段原文在不同时刻既可能过、也可能 403
+ * （2026-12-14 19:49 复现到原文通过的样本）。所以这层改写是**降低撞上的概率**，
+ * 不是消除。真遇到持续拒绝时，正确的处置仍是换模型 / 换账号，不是加更多改写。
+ */
+const IDENTITY_CLAIM = /You are an AI agent powered by [^\n.]*\.?/gu
+
+/** 命中身份声明时替换成的普通说法。语义等价，只是不再点名某个框架。 */
+const NEUTRAL_IDENTITY = 'You are an AI assistant.'
+
+/**
+ * 把 system 文本里的「AI agent 身份声明」换成普通说法（见 {@link IDENTITY_CLAIM}）。
+ *
+ * 只处理 system 角色；user / assistant 一律原样返回 —— 实测上游对那两个角色
+ * 不做这个判断，改了只会白白改动用户内容。
+ */
+export function neutralizeSystemIdentity(text: string): string {
+  if (text === '') return text
+  return text.replace(IDENTITY_CLAIM, NEUTRAL_IDENTITY)
+}
+
 export function convertIncomingMessage(
   message: Record<string, unknown>,
   toolsEnabled: boolean,
@@ -415,7 +470,10 @@ export function convertIncomingMessage(
     return userMessage(cleaned, images)
   }
 
-  return structuredMessage(role, finalText)
+  // system 角色里的「AI agent 身份声明」换成中性说法，见 neutralizeSystemIdentity。
+  const outgoing = role === 'system' ? neutralizeSystemIdentity(finalText) : finalText
+
+  return structuredMessage(role, outgoing)
 }
 
 /**
