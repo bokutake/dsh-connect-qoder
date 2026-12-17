@@ -62,12 +62,24 @@ const UPPER_BOUND = '<0.3.0-0'
 const BRANCH_0_3 = '>=0.3.0-rc.1'
 const UPPER_BOUND_0_3 = '<0.4.0-0'
 /**
- * Two branches, deliberately. `>=0.2.1-rc.1` opens the whole `0.2.1` tuple and —
- * under the host gate's `includePrerelease` — every later 0.2.x prerelease too,
- * so no per-patch branch is needed (see the `host gate` cases below). The old
- * `>=0.2.2-rc.1` branch was redundant with it for npm too and is gone.
+ * Three branches on the 0.2 side, and the middle one is **not** redundant.
+ *
+ * `>=0.2.1-rc.1` opens the whole `0.2.1` tuple, and under the host gate's
+ * `includePrerelease` it also admits every later 0.2.x prerelease. Under **npm /
+ * pnpm's standard semantics** it does not: a prerelease only matches when the
+ * range names a prerelease on that same `major.minor.patch` tuple, so
+ * `0.2.2-rc.5` is rejected.
+ *
+ * 1.1.3 removed `>=0.2.2-rc.1` on the reasoning that it was redundant. It is
+ * redundant for the host gate and for GA versions, but not for npm — and
+ * `0.2.2-rc.5` is the 0.2 line's main shipped host (also 1.28.3's target line).
+ * Users on it could load the plugin but `npm install` / `pnpm add` refused the
+ * peer. The branch is back (maintainer review, 2026-12-16).
+ *
+ * `minVersion` is unchanged at `0.2.1-rc.1`: the new branch raises no floor.
  */
-const DECLARED_RANGE = `${BRANCH_0_2_1} ${UPPER_BOUND} || ${BRANCH_0_3} ${UPPER_BOUND_0_3}`
+const BRANCH_0_2_2 = '>=0.2.2-rc.1'
+const DECLARED_RANGE = `${BRANCH_0_2_1} ${UPPER_BOUND} || ${BRANCH_0_2_2} ${UPPER_BOUND} || ${BRANCH_0_3} ${UPPER_BOUND_0_3}`
 
 /**
  * Pre-releases that have actually been published for DSH packages, split by the
@@ -117,10 +129,12 @@ const ADMITTED_PRERELEASES = [
   '0.2.1-rc.3',
   '0.2.1-rc.4',
   '0.2.1-rc.5',
-  // 0.2.2-rc.* 在 1.1.3 起由**裸 semver 拒、宿主门禁放行**：删掉
-  // `>=0.2.2-rc.1` 那一支后它不再被 npm 放行，但 `>=0.2.1-rc.1` 在
-  // `includePrerelease` 下覆盖整条 0.2.x。所以它们进了 UNGATED_PRERELEASES，
-  // 由 `host gate` 与「两套语义」两组用例从两侧夹住。桌面端 0.2.2-rc.5 仍能加载。
+  // 0.2.2-rc.*：`>=0.2.2-rc.1` 那一支已按维护者 2026-12-16 的意见加回，所以
+  // npm / pnpm 标准语义下也放行了（1.1.3 曾删掉它，把这条线挂在
+  // UNGATED_PRERELEASES 上；0.2.2-rc.5 是 0.2 线主力宿主，装不上插件是真实
+  // 成本，所以重新开闸）。见 BRANCH_0_2_2 的注释。
+  '0.2.2-rc.1',
+  '0.2.2-rc.5',
   // 0.3.0-rc.1（2026-12-12）：第五支专为这条线添加。与前面几次不同，这里不是
   // 「同一元组的又一次实证」，而是**跨 minor**：天花板从 0.3.0 抬到 0.4.0，
   // 所以必须新开一支并重新给出理由（见 BRANCH_0_3 的注释）。
@@ -159,12 +173,14 @@ const EXCLUDED_PRERELEASES = [
  * 这条会红，逼着更新这张表并说明理由。
  */
 /**
- * 1.1.3: `0.2.2-rc.*` joins this list because the redundant `>=0.2.2-rc.1`
- * branch was removed. They are still loadable — the host gate admits them — but
- * `npm install` / `pnpm add` will refuse the peer. That is the same
- * npm-strict / host-lenient split this file has documented since 1.1.2.
+ * 已发布、但**npm 标准语义下仍未开闸**的补丁号 rc。
+ *
+ * `0.2.2-rc.*` 已于 1.1.4 移出本表：`>=0.2.2-rc.1` 那一支加回来了（维护者
+ * 2026-12-16 指出 0.2.2-rc.5 是 0.2 线主力宿主，npm 装不上是真实成本）。
+ * 留在表里的只剩 `0.2.3-rc.*` 与 `0.2.9-rc.*` —— 它们没有对应的发布宿主，
+ * 属于「等真需要时再加一支」的待办，而不是被遗忘的漏洞。
  */
-const UNGATED_PRERELEASES = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-rc.1', '0.2.9-rc.1']
+const UNGATED_PRERELEASES = ['0.2.3-rc.1', '0.2.9-rc.1']
 
 /** pi-ai is a peer for the SAME reason but a DIFFERENT version line. */
 const PI_AI = '@earendil-works/pi-ai'
@@ -440,11 +456,20 @@ describe('engines.dsh against the host gate', () => {
     }
   })
 
-  it('the two semver readings genuinely differ on a 0.2.2 prerelease', () => {
-    // 把争议本身钉成断言：`0.2.2-rc.5` 在裸 semver 下被拒、在宿主门禁下被放行。
-    // 谁再拿裸 semver 的 false 去论证「宿主会拒」，这条用例会立刻指出他混了两套语义。
-    expect(satisfiesRange('0.2.2-rc.5', enginesDshRange())).toBe(false)
+  it('a 0.2.2 prerelease is admitted by BOTH readings now that the branch is back', () => {
+    // 这条用例原本断言「两套语义在 0.2.2-rc.5 上分歧」——裸 semver 拒、宿主门禁放行。
+    // 那个分歧是 1.1.3 删掉 `>=0.2.2-rc.1` 的直接后果：宿主能加载、npm 装不上。
+    // 维护者 2026-12-16 指出 0.2.2-rc.5 是 0.2 线主力宿主，装不上是真实成本，
+    // 于是那一支加回来了。分歧随之消失，这里改成**从两侧同时断言放行**。
+    //
+    // 保留这条用例的意义：它仍然钉着「两个读数必须一致」。哪天有人再删掉那一支，
+    // 裸 semver 侧会先红，比等用户报 npm 装不上要早。
+    expect(satisfiesRange('0.2.2-rc.5', enginesDshRange())).toBe(true)
     expect(hostGateAdmits('0.2.2-rc.5', enginesDshRange())).toBe(true)
+    // 而 0.2.3-rc.* 没有对应的发布宿主，两套语义下都仍是「未开闸」：
+    // npm 拒、宿主门禁放行 —— 真正的分歧点移到了这里。
+    expect(satisfiesRange('0.2.3-rc.1', enginesDshRange())).toBe(false)
+    expect(hostGateAdmits('0.2.3-rc.1', enginesDshRange())).toBe(true)
   })
 
   it('no dsh-version branch leaks into a non-dsh peer (cordis is 4.x)', () => {
