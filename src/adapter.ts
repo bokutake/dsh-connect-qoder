@@ -94,14 +94,42 @@ const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
  * = 1_048_575, one byte under and indistinguishable after base64 flooring.
  * The divisor is therefore part of the same budget decision, not a tunable
  * knob: raising it silently shrinks every image.
+ *
+ * ## Why BOTH fields are set
+ *
+ * The host reads exactly one of them, and which one depends on its version:
+ *
+ * - **0.3.x** reads `requestImageBudgetCount` and derives the cap (above).
+ * - **0.2.1-rc.1 / 0.2.2-rc.x** read `requestImageMaxBytes` and know nothing
+ *   about the new field (`requestImageBudgetCount` appears zero times in their
+ *   `dsh-llm-pi-ai`). Those are the hosts this plugin's peer range still admits.
+ *
+ * Dropping the old field is not a graceful degradation on 0.2.x — it is a hard
+ * failure. This route assembles the resolved profile by hand instead of going
+ * through the host's `resolveProfiles`, so no default fills the gap:
+ *
+ * ```text
+ * profile.requestImageMaxBytes === undefined
+ *   → requestImageTarget gets maxBytes: undefined
+ *   → dsh-attachment-local validateTarget
+ *   → checkedInteger(undefined, "Image request maxBytes") throws
+ *   → AttachmentError (INVALID_ATTACHMENT_REF)
+ * ```
+ *
+ * The user-visible symptom is every image-bearing request failing on 0.2.x,
+ * which is worse than the cap regression this field was originally changed to
+ * fix. The two fields are independent — neither host reads the other's — so
+ * carrying both costs nothing at runtime.
  */
 const REQUEST_IMAGE_BUDGETS = {
   maxRequestImageBytes: 20_971_520,
   requestImagePixelBudget: 4_194_304,
-  // DSH 0.3.0 dropped the fixed `requestImageMaxBytes` and derives the per-image
-  // cap as `floor(maxRequestImageBytes / requestImageBudgetCount / 4) * 3`.
-  // 15 is the value that reproduces the 1 MiB per-image cap this route has always
-  // sent (`floor(20_971_520 / 15 / 4) * 3` = 1_048_575); the host default of 20
+  // Read by 0.2.1-rc.1 / 0.2.2-rc.x, which have no `requestImageBudgetCount`.
+  // Must stay 1 MiB: it is the cap this route has always sent, and 0.2.x applies
+  // it directly with no arithmetic of its own.
+  requestImageMaxBytes: 1_048_576,
+  // Read by 0.3.x. 15 is the value that reproduces the 1 MiB per-image cap
+  // (`floor(20_971_520 / 15 / 4) * 3` = 1_048_575); the host default of 20
   // would silently shrink it to 768 KiB. Do not bump this without re-deriving the
   // cap: the aggregate budget stays fixed, so a larger divisor means smaller images.
   requestImageBudgetCount: 15,
