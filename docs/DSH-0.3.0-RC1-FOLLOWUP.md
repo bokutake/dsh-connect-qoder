@@ -2,7 +2,7 @@
 
 > 调研日期：2026-12-12
 > 宿主：DSH Desktop **`0.3.0-rc.1`**（`DeepSeek Harness.exe` FileVersion `0.3.0-rc.1`）
-> 插件：`@dmh2002/dsh-connect-qoder` **1.27.1**
+> 插件：`@bokutake/dsh-connect-qoder` **1.29.0**（初查时基于 1.27.1；2026-12-18 合并后修订）
 > 上一轮：[`docs/DSH-0.2.2-RC5-FOLLOWUP.md`](DSH-0.2.2-RC5-FOLLOWUP.md)
 
 ---
@@ -18,9 +18,9 @@
 | 层 | 结论 | 所需动作 |
 |---|---|---|
 | `@deepseek-ai/dsh-client-ui-settings-plugins` | 🔴 0.3.0 **删除该包**及 `settings.plugins.tab` 槽（升级指南 `v0.2.2-rc.3/settings-section-plugins-page`） | **删除导入与 peer 声明**（已做） |
-| `ResolvedPiAiProviderProfile.requestImageMaxBytes` | 🔴 0.3.0 **移除该字段**，改为 `maxRequestImageBytes / requestImageBudgetCount` | **改常量**（已做） |
-| `ResolvedPiAiProviderProfile.requestImageBudgetCount` | 🔴 0.3.0 **新增必填字段**（默认 20） | 同上 |
-| `@earendil-works/pi-ai` 版本线 | 🔴 `dsh-llm-pi-ai` 依赖 `^1.9.0`；旧声明 `1.3.0` 会装出**第二份** pi-ai，两份 `Provider` 类型互不兼容 | **放宽 peer 到 `>=1.0.0 <2.0.0`**、dev 钉 `^1.10.0`（已做） |
+| `ResolvedPiAiProviderProfile.requestImageMaxBytes` | 🔴 0.3.0 的 resolved 类型不再要求它，但 **0.2.1 / 0.2.2 仍只读它** | **两个字段并存**（已做；见 1.1） |
+| `ResolvedPiAiProviderProfile.requestImageBudgetCount` | 🔴 0.3.0 **新增必填字段**（默认 20） | 显式取 **15**，保住 1 MiB（已做） |
+| `@earendil-works/pi-ai` 版本线 | 🔴 `dsh-llm-pi-ai` 依赖 `^1.9.0`；旧声明 `1.3.0` 会装出**第二份** pi-ai，两份 `Provider` 类型互不兼容 | **peer 收窄到 `>=1.1.0 <2.0.0`**、dev 钉 `^1.10.0`（已做） |
 | `dsh-client-ui-slots` 的 `SlotCore` | 🟡 包仍在，但变成 `immediately` 客户端包：**包根只剩空 `apply`**，`SlotCore` 只在 `lib/client.js`（`window.__ModuleLoader__` 包裹） | **只影响测试夹具**，生产代码从未使用（已做） |
 | `dsh-client-ui-slots` 的 `SlotKind` 契约 | 🟢 未变，`declaredSlotKind()` 仍按宿主声明读 | 无 |
 | `dsh-llm` 的 `resolveRetryPolicy` / `ReasoningEffortId` | 🟢 仍在，签名未变 | 无 |
@@ -45,23 +45,28 @@ const maxImageBytes = Math.min(allocatedBytes, profile.maxImageBytes ?? catalogB
 
 也就是 `requestImageBudgetCount` 是**除数**，默认 20。
 
-插件的原值恰好构成等价：`20_971_520 / 20 = 1_048_576`，正是原来那个 1 MiB。
-所以改法是**保留原数值语义**，把字段换成除数：
+**初版判断在这里错过了一步 base64 折算，2026-12-18 已修正。** 宿主实际先除以
+`count`，再执行 `/4*3`；默认除数 20 得到的是 `floor(20_971_520 / 20 / 4) * 3 =
+786432`，即 **768 KiB**，不是 1 MiB。显式写 20 与默认值完全相同，并不能守住上限。
+
+最终实现保留 0.2 字段、并显式取除数 15：
 
 ```diff
  const REQUEST_IMAGE_BUDGETS = {
    maxRequestImageBytes: 20_971_520,
    requestImagePixelBudget: 4_194_304,
 -  requestImageMaxBytes: 1_048_576,
-+  requestImageBudgetCount: 20,
++  requestImageMaxBytes: 1_048_576,
++  requestImageBudgetCount: 15,
    maxRequestImages: 50,
    imageOffloadCountQuantum: 10,
  } as const
 ```
 
-**为什么不能省略让它走默认**：默认也是 20，看似结果相同 —— 但那只是这两个数字
-碰巧相等。用默认意味着「以后改 `maxRequestImageBytes` 时，单图上限会跟着无声漂移」；
-显式写 20 把「单图 1 MiB」这条产品契约钉在原地。注释里已写明这层依赖。
+`floor(20_971_520 / 15 / 4) * 3 = 1_048_575`，只差一个字节。**两个字段必须同时保留**：
+0.2 宿主手工 profile 缺少 `requestImageMaxBytes` 时，`maxBytes: undefined` 会在
+`dsh-attachment-local` 的 `checkedInteger` 处直接抛错，每条带图请求都失败；0.3 宿主
+则只读新除数。测试分别断言旧字段精确值、新字段折算结果，回滚任一字段都会红。
 
 ### 1.2 被删除的包：只用了一行类型导入
 
@@ -95,12 +100,12 @@ Type 'Provider<Api>' is not assignable to type 'Provider<Api>'
   Property '[transcriptContextBrand]' is missing ...
 ```
 
-修法：peer 放宽到 `>=1.0.0 <2.0.0`（0.8x 线整段放弃，它本来就与 1.x 的上下文
+修法：peer 收窄到 `>=1.1.0 <2.0.0`（0.8x 线整段放弃，它本来就与 1.x 的上下文
 契约不同），dev 钉 `^1.10.0` 以对齐宿主。`tests/dsh-line.spec.ts` 里原先
 「admits the whole 0.85 legacy line」那条断言已改为**必须拒绝**，并记下理由。
 
-**peer 与 dev 现在是故意不同**：peer 宽（让 0.2.x profile 不必升级自己的副本），
-dev 窄（对齐 0.3.0 宿主）。相应断言从 `toBe` 改为 `semver.subset`。
+**宿主 peer 与 dev 范围必须逐字一致**，`tests/dsh-line.spec.ts` 直接比较字符串；
+pi-ai 是另一条版本线，peer 仍宽于 dev，才用 subset 断言。
 
 ---
 
@@ -151,11 +156,11 @@ dev 窄（对齐 0.3.0 宿主）。相应断言从 `toBe` 改为 `semver.subset`
 
 | # | 文件 | 改动 |
 |---|---|---|
-| 1 | `src/adapter.ts` | `requestImageMaxBytes` → `requestImageBudgetCount: 20`，并补注释说明等值关系 |
+| 1 | `src/adapter.ts` | 同时保留 `requestImageMaxBytes: 1_048_576` 与 `requestImageBudgetCount: 15`，分别守住 0.2 / 0.3 的每图上限 |
 | 2 | `src/client/index.tsx` | 删除对已删除包的 `import type {}` |
-| 3 | `package.json` | 所有 `dsh-*` peer/dev 追加 `>=0.3.0-rc.1 <0.4.0-0` 分支；新增 `engines.dsh`；删除 `dsh-client-ui-settings-plugins` 声明；pi-ai peer 放宽、dev 钉 1.10；react 放宽到 `^18 \|\| ^19` |
-| 4 | `pnpm-workspace.yaml` | overrides 全部从 0.2.2-rc.5 移到 0.3.0-rc.1；cordis 4.2.0、schemastery 3.20.0、pi-ai 1.10.0；移除已删除包 |
-| 5 | `tests/dsh-line.spec.ts` | 上界 0.3.0 → 0.4.0；`0.3.0-rc.1` 移入 ADMITTED；新增「0.3.0-alpha.1 仍拒绝」「已删除包不得回归」；pi-ai 断言改为拒绝 0.8x、peer/dev 用 subset |
+| 3 | `package.json` | `dsh-*` peer/dev 与 `engines.dsh` 统一为 0.2.1 / 0.2.2 / 0.3 三支；删除 `dsh-client-ui-settings-plugins` 声明；pi-ai peer 收窄、dev 钉 1.10；react 放宽到 `^18 \|\| ^19` |
+| 4 | `pnpm-workspace.yaml` | overrides 全部从 0.2.2-rc.5 移到 0.3.0-rc.3；cordis 4.2.0、schemastery 3.20.0、pi-ai 1.10.0；移除已删除包；另对 rc.4 临时验证 |
+| 5 | `tests/dsh-line.spec.ts` | 上界 0.3.0 → 0.4.0；`0.3.0-rc.1` 移入 ADMITTED；新增「0.3.0-alpha.1 仍拒绝」「已删除包不得回归」「engines 与 peer 同值」；pi-ai 断言改为拒绝 0.8x、peer/dev 用 subset |
 | 6 | `tests/model-label-seat.spec.tsx`、`tests/model-label-wiring.spec.tsx` | `SlotCore` 改从新增的 bundle 加载器取 |
 | 7 | `tests/slots-client-bundle.ts` | **新增**：在 Node 里执行 `dsh-client-ui-slots/lib/client.js` 取真 `SlotCore` |
 

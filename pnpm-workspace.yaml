@@ -1,12 +1,13 @@
 packages:
   - '.'
 
-# 与桌面端捆绑内核同一条依赖线：0.2.2-rc.5（2026-11-19 起）。锁死版本避免 24h
-# 供应龄策略干扰（--frozen-lockfile 兜底）。
+# 主树当前对齐 DSH 0.3.0-rc.3（2026-12-18 起）；rc.4 另做过一轮全量验证。
+# 锁死版本避免 24h 供应龄策略干扰（--frozen-lockfile 兜底），也避免 `HarnessError`
+# 跨副本导致 `instanceof` 失效。
 #
 # 为什么从 0.1.7 线上移：主树停在 0.1.7 时，`typecheck` / `test` 从未对着真宿主
 # 的声明跑过 —— 0.2.2-rc.1 的四处类型破坏就是这样漏出去的（见
-# docs/DSH-0.2.2-RC1-FOLLOWUP.md）。要覆盖 0.1.7 宿主，用 fixture 而不是主树。
+# docs/DSH-0.2.2-RC1-FOLLOWUP.md）。旧宿主线用 fixture / 临时依赖树，而不是主树。
 #
 # rc.1 → rc.2 只加声明、不加破坏（本轮实测 0 处类型错误，见
 # docs/DSH-0.2.2-RC2-FOLLOWUP.md）：`dsh-llm-pi-ai` 给 replay 加了请求前缀摘要
@@ -19,9 +20,12 @@ packages:
 # 在一个新 experimental bundle（DeepSeek 官网对话导出导入）及其所需的两个新槽
 # （`sidebar.session.action` 的 hoc、`workspace.picker` 的 Factory）。
 #
-# rc.3 → rc.5 跨 rc.4 / rc.5 两个版本（见 docs/DSH-0.2.2-RC5-FOLLOWUP.md）：两条
+# 0.2.2-rc.3 → rc.5 跨 rc.4 / rc.5 两个版本（见 docs/DSH-0.2.2-RC5-FOLLOWUP.md）：两条
 # 升级指南都落在 DeepSeek 模型面（拒答码 CONTENT_REFUSED、DeepSeek 模型搜索默认），
 # 插件不触及；import 的 11 个包里 10 个逐字节相同、dsh-llm 只新增一个错误码枚举。
+#
+# 0.2.2-rc.5 → 0.3.0-rc.3 是跨 minor：删除 settings-plugins 包、图片预算字段迁移、
+# pi-ai 主版本与 React 19。见 docs/DSH-0.3.0-RC1-FOLLOWUP.md。
 minimumReleaseAge: 0
 
 allowBuilds:

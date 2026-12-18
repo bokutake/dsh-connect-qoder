@@ -2,6 +2,29 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 1.29.0 (2026-12-18)
+
+> DSH 0.3 宿主适配由 [@kevindawn11-hash](https://github.com/kevindawn11-hash) 在 [#6](https://github.com/bokutake/dsh-connect-qoder/pull/6) 中完成。维护者复核后合并，并修正了初版图片预算与 peer 范围的回归。
+
+### 兼容性变更
+
+- **新增 DSH 0.3 宿主线**：`engines.dsh` 与 `dsh-*` peer/dev 统一为 `>=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`。宿主门禁下覆盖 0.3.0-rc.1 至今的 rc 与 0.3.x GA；`0.3.0-alpha.1` 与 0.4 仍拒绝。开发基线为 `0.3.0-rc.3`，并额外对 `0.3.0-rc.4` 跑过全量测试。
+- **最低宿主从 0.1.7-rc.1 抬到 0.2.1-rc.1**：0.1.7 / 0.2.0 宿主带的是 pi-ai 0.85，而插件与 pi-ai 1.x 的 `Provider` 品牌化上下文契约不兼容。继续声明它们等于声称支持一个装不上的宿主。pi-ai peer 同步收窄到 `>=1.1.0 <2.0.0`，dev 钉 `^1.10.0`。
+- **React peer 放宽为 `^18.2.0 || ^19.0.0`**：0.3 客户端使用 React 19，0.2 宿主仍用 18；React 与 react-dom 在客户端 bundle 中保持 external，不内嵌第二份运行时。
+
+### 修复
+
+- **0.3 图片预算字段迁移，同时保住 0.2 发图**：0.3 的 resolved profile 要求 `requestImageBudgetCount`，0.2.1 / 0.2.2 则只读 `requestImageMaxBytes`。两个字段现在并存：旧字段保持精确 `1_048_576`，新字段取 `15`，因为宿主的 base64 折算为 `floor(20_971_520 / 15 / 4) * 3 = 1_048_575`。初版曾只写默认除数 20，实际把每图上限压到 786432 字节（768 KiB）；这处回归由抄录宿主真实算式的测试守住。
+- **0.2.2-rc 的 npm peer 分支恢复**：只写 `>=0.2.1-rc.1` 时，宿主门禁虽能放行 0.2.2-rc.5，npm / pnpm 的标准 semver 却会拒绝它。补回 `>=0.2.2-rc.1 <0.3.0-0`，避免当前主力 0.2 宿主安装时被 peer 解析挡住。
+- **移除 0.3 已删除的 `dsh-client-ui-settings-plugins`**：该包与 `settings.plugins.tab` 槽在 0.3 中一起移除。删掉空类型导入、peer/dev 声明与 client inject 项；保留这行 `import type {}` 会让整个客户端 bundle 无法解析。
+- **`SlotCore` 测试改读真实客户端 bundle**：0.3 的包根不再导出 `SlotCore`。测试用 `node:vm` 执行 `dsh-client-ui-slots/lib/client.js`，而不是手写假 core；生产源码本就不消费它。
+- **补上 `engines.dsh` 的回归测试**：它一旦存在就独占宿主兼容判定。测试现在同时守住 npm 标准语义与宿主的 `includePrerelease: true` 语义，并验证 `engines.dsh`、peer、dev 三处范围逐字一致。
+
+### 验证与边界
+
+- rc.3 / rc.4 两轮：双项目 typecheck 0 错，全量 1610 通过 / 18 跳过 / 0 失败；合并后的 PR head 另在 ubuntu-latest 与 windows-latest CI 双平台通过。
+- **仍未验证**：0.2.x 真机启动回归、pi-ai 1.1.0 / 1.3.0 矩阵。本轮对 0.2 的保证来自逐字段源码核对与保留旧字段的测试，不冒充真机结论。
+
 ## 1.28.3 (2026-12-13)
 
 > 由 [@SoulZhou](https://github.com/SoulZhou) 在 [#5](https://github.com/bokutake/dsh-connect-qoder/pull/5) 中提交。

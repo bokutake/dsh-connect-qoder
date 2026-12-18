@@ -317,19 +317,20 @@ pnpm exec dsh-connect-qoder doctor --json        # 机器可读输出
 
 | 宿主 | peer 范围 |
 | --- | --- |
-| DSH（`@deepseek-ai/*`） | `>=0.1.7-rc.1 <0.2.0-0 \|\| >=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0` |
-| `@earendil-works/pi-ai` | `>=0.85.0 <0.88.0 \|\| >=1.0.0 <2.0.0` |
+| DSH（`@deepseek-ai/*`） | `>=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0` |
+| `@earendil-works/pi-ai` | `>=1.1.0 <2.0.0` |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
 
-> 范围由 `tests/dsh-line.spec.ts` 强制。DSH 至今只发预发布，而 node-semver 只对「范围里存在同元组比较符」的预发布版本放行 —— 所以每开一条新线都要补一支分支，上界必须带 `-0`（`<0.3.0` 挡不住任何东西）。
+> 范围由 `tests/dsh-line.spec.ts` 强制。DSH 至今只发预发布，而 node-semver 只对「范围里存在同元组比较符」的预发布版本放行 —— 所以每开一条新线都要补一支分支，上界必须带 `-0`（`<0.4.0` 挡不住任何 0.4 预发布）。
 >
 > 两套语义并存：npm / pnpm 走标准语义，新补丁号的 rc（下一个待补 `0.2.3-rc.1`）**仍需手工加分支**，`UNGATED_PRERELEASES` 就是那份待办表；宿主的插件兼容门禁用 `includePrerelease: true`，一支 `>=0.2.1-rc.1 <0.3.0-0` 就覆盖整条 `0.2.x` 线。pi-ai 单列一行是因为它换过主版本，详见 [`docs/DSH-0.2.1-RC1-FOLLOWUP.md`](docs/DSH-0.2.1-RC1-FOLLOWUP.md)。
 
-**当前基线：宿主 `0.2.2-rc.5`（2026-11-19 实测）**，pi-ai `1.3.0`、cordis `4.1.0`、schemastery `3.19.0`。rc.5 那一轮**没有改动运行时代码**，peer 范围也不需要新分支。
+**当前基线：宿主 `0.3.0-rc.3`（2026-12 实测）**，pi-ai `1.10.0`、cordis `4.2.0`、schemastery `3.20.0`；另对 `0.3.0-rc.4` 跑过全量测试。0.2.1 / 0.2.2 仍在声明范围内，但本轮**没有在 0.2 真机上启动回归**。
 
 历史逐轮逐包核查归档在 `docs/`：
 
-- [`docs/DSH-0.2.2-RC5-FOLLOWUP.md`](docs/DSH-0.2.2-RC5-FOLLOWUP.md) —— 当前基线（跨 rc.4 / rc.5）
+- [`docs/DSH-0.3.0-RC1-FOLLOWUP.md`](docs/DSH-0.3.0-RC1-FOLLOWUP.md) —— 0.3 宿主线的断点、适配与验证边界
+- [`docs/DSH-0.2.2-RC5-FOLLOWUP.md`](docs/DSH-0.2.2-RC5-FOLLOWUP.md) —— 0.2 线上一轮基线（跨 rc.4 / rc.5）
 - [`docs/DSH-0.2.2-RC3-FOLLOWUP.md`](docs/DSH-0.2.2-RC3-FOLLOWUP.md)
 - [`docs/DSH-0.2.2-RC2-FOLLOWUP.md`](docs/DSH-0.2.2-RC2-FOLLOWUP.md)
 - [`docs/DSH-0.2.2-RC1-FOLLOWUP.md`](docs/DSH-0.2.2-RC1-FOLLOWUP.md) —— 那一轮**需要适配**：`ResolvedPiAiProviderProfile` 新增必填字段、pi-ai 1.3.0 的 `TranscriptContext` 品牌化、`ctx.locale.register` 签名加宽
