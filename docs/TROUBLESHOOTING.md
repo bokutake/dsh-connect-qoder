@@ -59,7 +59,7 @@ You are an AI agent powered by DeepSeek Harness.
 
 #29 那次的证据是「插件自己的探针在 14 个模型上全部失败」。而探针**不带 system 消息** —— 所以探针失败意味着上游真的整体不可用。
 
-如果把 `10605` 一律改判成内容策略，真限流 / 真宕机就会变成「不记账号、不冷却、不换号」，于是每个请求都去撞同一堵墙且不退避。**改写所有请求的 system prompt 也不在插件职责内** —— 它会影响你的每一个会话。
+如果把 `10605` 一律改判成内容策略，真限流 / 真宕机就会变成「不记账号、不冷却、不换号」，于是每个请求都去撞同一堵墙且不退避。**改写你所有会话的 system prompt 也不在插件职责内** —— 那会影响你的每一个会话和每一个 provider。下面只能给默认关闭、只作用在本插件出站请求上的局部开关，全局 workaround 仍是首选。
 
 ### 怎么判断是这一条
 
@@ -83,16 +83,23 @@ You are an AI agent powered by DeepSeek Harness.
 
 `id: system-prompt` 是宿主自己的 entry id；DSH 自带的 `dsh-sdk-minimal` bundle 用的就是这套写法，可以直接对照。
 
-### 为什么不提供「把 identity 改成另一句」的插件配置项
+### 想少动宿主：`neutralizeSystemIdentity`（可选，默认关闭，仅 Qoder）
 
-`harness:identity` 的文本**没有**对外暴露的配置，只有开 / 关（`includeHarnessIdentity`）。在**全局层**注册同名 section 会被宿主拒绝：
+不想改 profile 时，可以把插件配置里的顶层布尔 `neutralizeSystemIdentity` 显式设成 `true`（默认 `false`）。它只在本插件把消息发给 Qoder 的那一刻，把 system 文本里的框架身份声明整句（`You are an AI agent powered by …` 或 `assistant` 形态）换成 `You are an AI assistant.`；其他文字、user / assistant / tool 消息、宿主自己的 system prompt 和其他 provider 都不动。它不是注册或覆盖 prompt section，也不改 `harness:identity` 的原文。
+
+- **默认关闭**，只有真正的布尔 `true` 才生效；是 volatile 设置，下一条 Qoder 请求按新值走。
+- 只匹配一整句带句号的声明（厂商名至多 80 字符，不跨换行）；长段文本逐字节保留，没有命中就不写诊断。
+- 命中时日志只有一条固定文案和「几处」，不含任何 prompt 文本。
+- **不能保证**减少 Qoder 的间歇拒绝，也不改变 `10605` 仍可能是限流或上游不可用的判断。要彻底关掉那一句，仍用上面的全局 workaround。
+
+这也是为什么「全局把 identity 改成另一句」的插件配置项仍不存在：`harness:identity` 的文本**没有**对外暴露的配置，只有开 / 关（`includeHarnessIdentity`）。在**全局层**注册同名 section 会被宿主拒绝：
 
 ```
 prompt section "harness:identity" is already registered
   (for a per-agent override, register through that agent's `agent.ctx` instead)
 ```
 
-只有**每 agent 的 scope**（agent preset / 子代理）才能覆盖同名槽位。`personaPrefix` 是官方提供的、可自由填写的那一格 —— 所以能做的是「关掉 + 补一句」，不是「原地改写」。
+只有**每 agent 的 scope**（agent preset / 子代理）才能覆盖同名槽位。`personaPrefix` 是官方提供的、可自由填写的那一格 —— 所以全局能做的是「关掉 + 补一句」，不是「原地改写」；`neutralizeSystemIdentity` 只是 Qoder 适配器出站时的局部替换。
 
 ## 二、`401` / 「API 密钥无效」但 PAT 其实是好的
 

@@ -111,4 +111,19 @@ describe('issue #31 / #32：两份 README 都要解释这两处语义', () => {
       expect(doc, `${name} 没写窗口边界`).toMatch(/10:00/iu)
     }
   })
+
+  it('neutralizeSystemIdentity 在两份 README 与两份排障文档里都有，且写明默认关闭', () => {
+    // 读者需要在两份语言的 README 里都找到这个顶层配置键；排障文档里的
+    // 「为什么不提供选项」一节也必须同步改写，否则它会把已经存在的局部开关说成没有。
+    const troubleshootingZh = read('docs/TROUBLESHOOTING.md')
+    const troubleshootingEn = read('docs/TROUBLESHOOTING.en.md')
+    for (const [name, doc] of [['README.zh', zh], ['README.en', en], ['TROUBLESHOOTING.zh', troubleshootingZh], ['TROUBLESHOOTING.en', troubleshootingEn]] as const) {
+      expect(doc, `${name} 缺 neutralizeSystemIdentity`).toContain('neutralizeSystemIdentity')
+    }
+    expect(zh).toMatch(/默认关闭|默认是 `false`/u)
+    expect(en).toMatch(/off by default|defaults to `false`/iu)
+    // 两个语言的 README 都给出三段式标题锚点（已知限制里的链接指过去）。
+    expect(zh).toContain('### 中性化 system 身份声明')
+    expect(en).toContain('### Neutralize the system identity claim')
+  })
 })
