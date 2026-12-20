@@ -157,6 +157,20 @@ The card's Accounts section carries a row, "Show Qoder in the sidebar": tick it 
 - Stored as the top-level `sidebarPanel` setting (**no region axis**: one row, one page, unrelated to CN / global). It therefore still opens when a region is signed out — or when both are switched off — since the panel is one of the places you go to add a first PAT.
 - The test is `=== true`: absent, `false`, and a hand-edited string `"true"` all read as off.
 
+### Neutralize the system identity claim (optional, off by default, Qoder only)
+
+The top-level boolean `neutralizeSystemIdentity` defaults to `false`. Once explicitly set to `true`, **in requests this plugin sends to Qoder** the whole framework-identity sentence in a system message (for example `You are an AI agent powered by DeepSeek Harness.`; the `assistant` form is accepted too) is replaced with `You are an AI assistant.`. The troubleshooting lead it relates to is in the `403 + 10605 / RESOURCE_LIMIT` section of [`docs/TROUBLESHOOTING.en.md`](docs/TROUBLESHOOTING.en.md).
+
+```yaml
+neutralizeSystemIdentity: true   # default false; takes effect on the next Qoder request after a config reload
+```
+
+- **Off by default, and only a real boolean `true` turns it on**: absent, `false`, and a hand-edited string `"true"` all read as off.
+- **It changes only this adapter's outgoing copy**: user / assistant / tool messages, the rest of the system text, the host's own system prompt and other providers' requests are untouched; no global prompt section is registered and the profile's `cordis.patch.yml` needs no edit.
+- The switch is volatile: after a config change is hot-reloaded, the next Qoder request uses the new value (the source reads it per request and does not rebuild the client; changing it needs no restart).
+- When a sentence really is replaced, the log records one fixed message and "how many places" — never any prompt text.
+- This is a **local workaround**. It does not promise fewer intermittent refusals from Qoder and does not change the fact that `10605` can still be rate limiting or an upstream outage. The global workaround — turning `harness:identity` off and adding `personaPrefix` — remains more thorough; see the troubleshooting doc.
+
 ### Multi-account pool and credential sources
 
 Besides the settings PAT and the environment variable, each region has a local vault (`$DSH_HOME/.qoder-accounts.<region>.json`, mode 0600) that stores multiple PAT accounts. The three sources are merged de-duplicated by **settings → env → vault** (a PAT appearing in two sources is listed once, under the higher-priority source).
@@ -345,7 +359,7 @@ Per-round, per-package audits are archived under `docs/`:
 - Image input and "off-able thinking" are offered per a **verified** list: models outside it are never pre-checked, so one that actually works may need a manual check from you. **The image switch is a whitelist** — once you have saved a selection, un-checked models stay off; un-checking everything and saving keeps them off instead of letting the defaults switch them back on.
 - Per-model and batch tests **send real requests** and consume a little upstream credit. There is no "test all checked" button, and batch actions only touch accounts you explicitly checked into the pool.
 - **The standalone CLI depends on host-provided peers** (`@deepseek-ai/dsh-atomic-write` / `dsh-home-paths`). Locally pnpm installs them alongside the package and `pnpm exec dsh-connect-qoder …` works; if your pnpm configuration does not, the CLI reports `Cannot find package …`. Provider registration, the settings page and chat are unaffected — they run inside the host, which resolves those names. The workbuddy fix (host-first, fall back to a built-in copy) applies here and has not been ported yet.
-- **`403 + 10605 / RESOURCE_LIMIT` can also be a content refusal, not rate limiting.** Qoder CN refuses by **request content**, and the envelope it returns is byte-for-byte identical to "the upstream is not serving", so the plugin cannot tell the two apart. One confirmed trigger is the whole `harness:identity` sentence in DSH's default system prompt. Diagnosis and the workaround (`includeHarnessIdentity: false` + `personaPrefix`) are in [`docs/TROUBLESHOOTING.en.md`](docs/TROUBLESHOOTING.en.md).
+- **`403 + 10605 / RESOURCE_LIMIT` can also be a content refusal, not rate limiting.** Qoder CN refuses by **request content**, and the envelope it returns is byte-for-byte identical to "the upstream is not serving", so the plugin cannot tell the two apart. One confirmed trigger is the whole `harness:identity` sentence in DSH's default system prompt. Diagnosis and the workaround (`includeHarnessIdentity: false` + `personaPrefix`) are in [`docs/TROUBLESHOOTING.en.md`](docs/TROUBLESHOOTING.en.md). A separate plugin-local switch, [`neutralizeSystemIdentity`](#neutralize-the-system-identity-claim-optional-off-by-default-qoder-only), is off by default and only changes the system text this plugin sends to Qoder.
 
 ## Security notes
 
@@ -353,6 +367,7 @@ Per-round, per-package audits are archived under `docs/`:
 - The local shim is a random-port loopback service with an in-process secret, verifying Host / Origin / Content-Type, with a 64 MB request-body cap.
 - The plugin only reads PATs you explicitly provide; it **never reads or modifies** Qoder desktop sign-in/credential files.
 - Diagnostic output (`doctor` / `status` and card probes) is redacted and never prints token-like strings.
+- When `neutralizeSystemIdentity` actually replaces something it logs one fixed message plus a count — never the replaced sentence or any prompt content.
 
 ## Privacy & screenshots
 

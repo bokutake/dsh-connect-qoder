@@ -157,6 +157,20 @@ dsh plugin --profile desktop add ~/DshProject/dsh-connect-qoder
 - 存为顶层配置项 `sidebarPanel`（**没有区域轴**：侧边栏只有一行、一个整页，与国内版/国际版无关）。所以某一区域签出、甚至两个区域都关掉时它仍可打开——面板本身就是你去添加第一个 PAT 的地方之一。
 - 判据是 `=== true`：缺席、`false`、以及被手工改成字符串 `"true"` 的垃圾值，一律读作关闭。
 
+### 中性化 system 身份声明（可选，默认关闭，仅 Qoder）
+
+顶层布尔 `neutralizeSystemIdentity` 默认是 `false`。显式写成 `true` 后，**本插件发往 Qoder 的请求**里，system 消息中的框架身份声明整句（例如 `You are an AI agent powered by DeepSeek Harness.`，也接受 `assistant` 形态）会被换成 `You are an AI assistant.`。它对应的排障线索见 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) 的 `403 + 10605 / RESOURCE_LIMIT` 一节。
+
+```yaml
+neutralizeSystemIdentity: true   # 默认 false；配置热更新后，下一条 Qoder 请求生效
+```
+
+- **默认关闭，只有真正的布尔 `true` 才生效**：缺席、`false`、手改成字符串 `"true"` 都读作关闭。
+- **只改这一个适配器的出站副本**：user / assistant / tool 消息、system 里其余文字、宿主自己的 system prompt、其他 provider 的请求都不变；不注册全局 prompt section，也不用改 profile 的 `cordis.patch.yml`。
+- 开关是 volatile 的：配置变更热更新后，下一条 Qoder 请求就按新值走（源码每次请求现读，不重建客户端；改这个开关也不需要重启）。
+- 真的有整句被替换时，日志只记一条固定文案和「几处」，不含任何 prompt 文本。
+- 这是**局部规避**，不能保证减少 Qoder 的间歇拒绝，也不改变 `10605` 仍可能是限流或上游不可用的判断。全局关掉 `harness:identity` 并补 `personaPrefix` 的 workaround 仍然更彻底，见排障文档。
+
 ### 多账号池与凭据来源
 
 除设置 PAT 与环境变量外，每区域还有一个本地 vault（`$DSH_HOME/.qoder-accounts.<region>.json`，权限 0600）保存多个 PAT 账号。三源按 **settings → env → vault** 的优先级去重合并（同一个 PAT 只在最高优先级的来源里列出一次）。
@@ -342,7 +356,7 @@ pnpm exec dsh-connect-qoder doctor --json        # 机器可读输出
 - 图片输入与「可关闭思考」按**已核实**的清单给出：清单外的模型一律不预勾选，因此某些其实可用的模型可能需要你手动勾一次。**图片开关是白名单**——保存过一次选择后，未勾的模型就是关着的；把勾全部取消再保存，它们会保持关闭，不会被默认值重新打开。
 - 模型可用性测试与批量测试**都会发出真实请求**，会消耗少量上游额度；没有「测试已勾选」这类批量按钮，批量动作只作用于你显式勾选进池的账号。
 - **独立 CLI 依赖宿主提供的 peer 包**（`@deepseek-ai/dsh-atomic-write` / `dsh-home-paths`）。本机实测：pnpm 会随包把它们装进 profile 的依赖树，`pnpm exec dsh-connect-qoder …` 与 npm 装的 tarball 都跑得通；但这取决于 pnpm 版本与 `auto-install-peers` 配置，若报 `Cannot find package '@deepseek-ai/dsh-atomic-write'` 就是这一层没装上。provider 注册、设置页与对话**都不受影响**（它们在宿主进程内，宿主负责解析这些名字）。同族 workbuddy 的修复方案（宿主优先、按需回落自带实现）适用于本项目，尚未移植。
-- **`403 + 10605 / RESOURCE_LIMIT` 也可能是内容拒绝，不是限流。** Qoder CN 会按**请求内容**拒绝，而它返回的信封与「上游整体不可用」逐字相同，插件侧无法区分。已知的一个触发点是 DSH 默认 system prompt 里 `harness:identity` 那一整句。排查方法与 workaround（`includeHarnessIdentity: false` + `personaPrefix`）见 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)。
+- **`403 + 10605 / RESOURCE_LIMIT` 也可能是内容拒绝，不是限流。** Qoder CN 会按**请求内容**拒绝，而它返回的信封与「上游整体不可用」逐字相同，插件侧无法区分。已知的一个触发点是 DSH 默认 system prompt 里 `harness:identity` 那一整句。排查方法与 workaround（`includeHarnessIdentity: false` + `personaPrefix`）见 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)。另有默认关闭的插件内局部开关 [`neutralizeSystemIdentity`](#中性化-system-身份声明可选默认关闭仅-qoder)，只改本插件发往 Qoder 的 system 文本。
 
 ## 安全说明
 
@@ -350,6 +364,7 @@ pnpm exec dsh-connect-qoder doctor --json        # 机器可读输出
 - 本地 shim 用随机端口的 loopback 服务 + 进程内 secret 鉴权，并校验 Host / Origin / Content-Type，请求体有 64MB 上限。
 - 本插件只读你显式提供的 PAT；**不读取、不修改** Qoder 桌面端的本地登录/凭据文件。
 - 诊断输出（`doctor` / `status` 与卡片探测）均脱敏，不打印任何令牌样式的字符串。
+- `neutralizeSystemIdentity` 命中时只记一条固定文案与处数的诊断日志，不打印被替换的句子或任何 prompt 内容。
 
 ## 隐私与截图
 

@@ -370,11 +370,16 @@ function renderToolResult(message: Record<string, unknown>, text: string): strin
 
 /**
  * 把一条 OpenAI 消息转换为 Qoder 消息形状；返回 null 表示该条无法表示（跳过）。
+ *
+ * `neutralizeIdentity` 是显式 opt-in：只有它为 true 时才改写 system 文本里的
+ * 框架身份声明。默认 false 的路径不做任何字符串替换；user / assistant / tool
+ * 无论开关如何都原样转换。
  */
 export function convertIncomingMessage(
   message: Record<string, unknown>,
   toolsEnabled: boolean,
   allowStructuredToolCalls: boolean,
+  neutralizeIdentity = false,
 ): QoderIncomingMessage | null {
   const role = typeof message.role === 'string' ? message.role : 'user'
   const text = normalizeMessageText(message)
@@ -415,22 +420,29 @@ export function convertIncomingMessage(
     return userMessage(cleaned, images)
   }
 
+  if (role === 'system' && neutralizeIdentity) {
+    finalText = neutralizeSystemIdentity(finalText)
+  }
+
   return structuredMessage(role, finalText)
 }
 
 /**
  * 构建发往 Qoder 网关的 messages 数组。OpenAI 形状入参 → Qoder 形状。
+ *
+ * `neutralizeIdentity` 直接透传给每条消息的转换；只影响 role === 'system'。
  */
 export function buildQoderMessages(
   incoming: Array<Record<string, unknown>>,
   prompt: string,
   toolsEnabled: boolean,
+  neutralizeIdentity = false,
 ): QoderIncomingMessage[] {
   const rebuilt: QoderIncomingMessage[] = []
   if (incoming.length > 0) {
     for (let i = 0; i < incoming.length; i += 1) {
       const allowStructured = toolsEnabled && hasResolvedToolResponse(incoming, i)
-      const converted = convertIncomingMessage(incoming[i]!, toolsEnabled, allowStructured)
+      const converted = convertIncomingMessage(incoming[i]!, toolsEnabled, allowStructured, neutralizeIdentity)
       if (converted !== null) rebuilt.push(converted)
     }
   }
@@ -455,6 +467,37 @@ export function extractLatestUserPrompt(messages: Array<Record<string, unknown>>
 /** 任意 JSON 深拷贝（模板必须逐请求独立）。 */
 export function deepClone<T>(value: T): T {
   return structuredClone(value)
+}
+
+/**
+ * 框架身份声明：一整句 `You are an AI agent powered by <name>.`（也接受 assistant）。
+ *
+ * 只在用户显式打开 `neutralizeSystemIdentity` 时由转换链调用。模式刻意收窄：
+ * - 必须是一整句，句末有句号；不跨换行，也不跨 `.!?`，所以不会把后文吞进来；
+ * - 厂商名有长度上限（80 个字符）；
+ * - 不改 "powered by" 的普通描述、system 以外角色、以及其余提示词文本。
+ */
+const SYSTEM_IDENTITY_CLAIM_RE = /You are an AI (?:agent|assistant) powered by [^\r\n.!?]{1,80}\./gu
+
+/** 中性化后替换进去的那一句；它本身不再匹配上面的模式。 */
+const NEUTRAL_SYSTEM_IDENTITY = 'You are an AI assistant.'
+
+/**
+ * 把一段 system 文本里的框架身份声明换成中性句式，其余文本逐字节保留。
+ *
+ * 纯函数：没有命中时原样返回；重复调用幂等。它绝不读环境、日志或网络 ——
+ * 日志里该不该提这件事由调用方决定（且绝不含文本内容）。
+ */
+export function neutralizeSystemIdentity(text: string): string {
+  return text.replace(SYSTEM_IDENTITY_CLAIM_RE, NEUTRAL_SYSTEM_IDENTITY)
+}
+
+/**
+ * 数一段文本里能命中几处上面的声明；只用于脱敏诊断里说明「改了几处」。
+ * 返回值是一个整数，不含、也不返回原文的任何片段。
+ */
+export function countSystemIdentityClaims(text: string): number {
+  return Array.from(text.matchAll(SYSTEM_IDENTITY_CLAIM_RE)).length
 }
 
 /**

@@ -70,8 +70,10 @@ The evidence in #29 was "the plugin's own probe failed on all 14 models". That p
 
 Reclassifying `10605` as content-policy would turn genuine rate limiting / outages into "do not
 record the account, do not cool down, do not fail over", so every request would hammer the same
-wall with no backoff. **Rewriting every request's system prompt is also outside a provider's
-job** — it would affect every conversation you have.
+wall with no backoff. **Rewriting the system prompt of every conversation you have is also
+outside a provider's job** — it affects every conversation and every provider. The only thing
+offered here is a local switch, off by default, that acts on this plugin's outgoing requests;
+the global workaround remains the first choice.
 
 ### How to tell that this is the cause
 
@@ -99,9 +101,29 @@ Turn that sentence off in the profile's `cordis.patch.yml` and add your own iden
 `id: system-prompt` is the host's own entry id; DSH's bundled `dsh-sdk-minimal` uses exactly
 this shape, so you can compare against it.
 
-### Why there is no plugin option to "replace the identity text"
+### Want to leave the host alone: `neutralizeSystemIdentity` (optional, off by default, Qoder only)
 
-The text of `harness:identity` has **no** exposed config — only on/off (`includeHarnessIdentity`).
+If you would rather not edit the profile, explicitly set the top-level boolean
+`neutralizeSystemIdentity` in the plugin config to `true` (it defaults to `false`). At the moment this
+plugin sends a request to Qoder, it replaces the whole framework identity claim in the system
+text (`You are an AI agent powered by …` or the `assistant` form) with `You are an AI assistant.`.
+Other text, user / assistant / tool messages, the host's own system prompt and other providers
+are untouched. It does not register or override a prompt section, and does not change the
+original `harness:identity` text.
+
+- **Off by default**, and only a real boolean `true` turns it on; it is volatile, so the next
+  Qoder request uses the new value.
+- It matches only one complete sentence ending in a period (vendor name up to 80 characters,
+  no line breaks). The rest of the text is preserved byte for byte, and a request with no match
+  writes no diagnostic.
+- When it does replace something, the log is one fixed message and a count — never any prompt
+  text.
+- It **does not promise** fewer intermittent refusals from Qoder, and does not change the fact
+  that `10605` may still be rate limiting or an upstream outage. To remove the sentence
+  completely, use the global workaround above.
+
+This is also why there is still no plugin option to globally "replace the identity text": the
+text of `harness:identity` has **no** exposed config — only on/off (`includeHarnessIdentity`).
 Registering a same-named section at **global** scope is rejected by the host:
 
 ```
@@ -110,8 +132,9 @@ prompt section "harness:identity" is already registered
 ```
 
 Only a **per-agent scope** (agent preset / subagent) may shadow that slot. `personaPrefix` is
-the officially provided, free-form cell — so the available move is "turn it off and add your
-own", not "rewrite it in place".
+the officially provided, free-form cell — so the global move is "turn it off and add your
+own", not "rewrite it in place"; `neutralizeSystemIdentity` is only a local replacement on the
+Qoder adapter's outgoing copy.
 
 ## 2. `401` / "invalid API key" but the PAT is fine
 

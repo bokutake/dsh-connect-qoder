@@ -437,6 +437,21 @@ export interface Config {
     machineType?: string
     machineCode?: string
   }
+  /**
+   * 是否中性化**本插件发往 Qoder 的请求**里 system 消息的框架身份声明。
+   * **默认关闭**，必须显式打开。
+   *
+   * 打开时只把 system 文本里 `You are an AI agent powered by …` 这类整句换成
+   * 中性的 `You are an AI assistant.`；其余文本、user / assistant / tool
+   * 消息、宿主自己的 system prompt、以及其他 provider 的请求一概不动。它不改
+   * 宿主服务，也不注册或覆盖任何全局 prompt section。
+   *
+   * 缺失、`false`、以及手改成字符串 `"true"` 都读作关闭（`=== true` 判据见
+   * {@link neutralizeSystemIdentityOf}）。它是 volatile 的：写入后的下一条
+   * Qoder 请求即按新值转换。命中改写时会记一条固定文案的脱敏诊断，不包含
+   * 任何 prompt 文本。
+   */
+  neutralizeSystemIdentity?: boolean
 }
 
 export const Config: z<Config> = z.object({
@@ -467,6 +482,14 @@ export const Config: z<Config> = z.object({
     z.boolean()
       .default(false)
       .description('Add a Qoder panel to the DSH sidebar: a nav row that opens the credits / accounts / model catalog as a full page. Off by default — the row claims a global sidebar seat shared by every bundle, and the Plugins page already reaches the same content.'),
+  ) as unknown as z<boolean>,
+  // 同样是 volatile：改这个开关不该 dispose 两个 provider 栈、掉光在飞请求。
+  // 每次 chatStream 现读（见 neutralizeSystemIdentityOf 的 getter），所以写入后
+  // 下一条 Qoder 请求即按新值走。
+  neutralizeSystemIdentity: asVolatile(
+    z.boolean()
+      .default(false)
+      .description('Opt in to neutralizing framework identity claims in system messages sent by this Qoder adapter only. Off by default; other messages and providers are untouched.'),
   ) as unknown as z<boolean>,
   /**
    * 向 Qoder 声明的**设备身份**从哪来。默认 `real`。**顶层而不是区域级** ——
@@ -601,6 +624,18 @@ export function identityOverrideOf(
       ...machineCode === undefined ? {} : { machineCode },
     },
   }
+}
+
+/**
+ * 是否打开了「中性化 Qoder 出站 system 身份声明」的开关（默认关闭）。
+ *
+ * 判据是 `=== true`：缺席、`false`、以及被手改成字符串 `"true"` 的垃圾值
+ * 一律读作关闭 —— 与 `sidebarPanelEnabledOf` 同一口径。它用
+ * `unwrapVolatileDeep` 解包（配置项是 volatile 的，运行中读到的是 `.get()`
+ * 包装），因此调用方拿到的是当前值。
+ */
+export function neutralizeSystemIdentityOf(config: { neutralizeSystemIdentity?: unknown }): boolean {
+  return unwrapVolatileDeep(config.neutralizeSystemIdentity) === true
 }
 
 /** 某区域是否启用（opt-out）。 */
@@ -1309,6 +1344,8 @@ function displayModels(region: QoderRegion): readonly QoderModelInfo[] {
       logger: log,
       deviceIdentity: deviceIdentityModeOf(config),
       ...identityOverrideOf(config),
+      // getter：每次出站请求现读，volatile 写入后下一条 Qoder 请求即生效。
+      neutralizeSystemIdentity: () => neutralizeSystemIdentityOf(config),
     })
     const catalog = new QoderCatalog(QODER_FALLBACK_MODELS.map(fallbackModelInfo))
     const store = new QoderAccountStore(region)

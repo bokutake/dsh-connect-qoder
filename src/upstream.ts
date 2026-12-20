@@ -44,6 +44,9 @@ import {
 import {
   createChatBodyTemplate,
   buildQoderMessages,
+  neutralizeSystemIdentity,
+  countSystemIdentityClaims,
+  normalizeMessageText,
   extractLatestUserPrompt,
   deepClone,
   applyModelKey,
@@ -683,6 +686,18 @@ export interface QoderUpstreamOptions {
    * identity 读取器在某个平台上失效时，让人工值顶上做对照实验。
    */
   identityOverride?: QoderIdentityOverride
+  /**
+   * 是否中性化本客户端发出的 system 消息里的框架身份声明（默认关闭）。
+   *
+   * 这是一个 getter：每次 {@link chatStream} 都现取一次，所以宿主里的配置
+   * 开关改了之后，下一条 Qoder 请求立即按新值走，不需要重建客户端。缺席
+   * 时恒为关闭。它只改本客户端出站的那份消息数组；调用方传入的 `messages`、
+   * 宿主 system-prompt 服务、以及其他 provider 的请求都不经过这里。
+   *
+   * 命中且改写时会调用 `logger` 记一条固定文案的脱敏诊断（只有条数，不含
+   * 任何文本内容）。
+   */
+  neutralizeSystemIdentity?: () => boolean
 }
 
 /** 一次轮次闭合需要的全部信息（由 `chatStream` 记下，`finishTurn` 取用）。 */
@@ -874,6 +889,8 @@ export class QoderUpstreamClient {
   private readonly clientVersionResolver: ClientVersionResolver
   /** prompt-cache 标记（默认 undefined = 不标记）。 */
   private readonly cacheControl: { type: 'ephemeral'; ttl?: '1h' } | undefined
+  /** 每次出站请求现取的 opt-in 开关（见 {@link QoderUpstreamOptions.neutralizeSystemIdentity}）。 */
+  private readonly neutralizeSystemIdentity: () => boolean
 
   /**
    * 这次请求该声明的客户端版本。
@@ -1096,6 +1113,7 @@ export class QoderUpstreamClient {
         : (options.fetch === undefined ? {} : { fetchImpl: options.fetch }),
     )
     this.cacheControl = options.cacheControl
+    this.neutralizeSystemIdentity = options.neutralizeSystemIdentity ?? (() => false)
   }
 
   private log(message: string): void {
@@ -1473,7 +1491,25 @@ export class QoderUpstreamClient {
       template.parameters = { ...(template.parameters as Record<string, unknown>), reasoning_effort: options.reasoningEffort }
     }
     const prompt = extractLatestUserPrompt(messages)
-    const built = buildQoderMessages(messages, prompt, Array.isArray(options.tools) && options.tools.length > 0)
+    // 只在本次出站转换里读开关、做替换；调用方的 messages 不变。
+    const neutralizeIdentity = this.neutralizeSystemIdentity()
+    let replaced = 0
+    if (neutralizeIdentity) {
+      // 在转换前数原 message 里的声明处数（转换后的文本已不再含原句）。
+      for (const message of messages) {
+        if (message.role === 'system') replaced += countSystemIdentityClaims(normalizeMessageText(message))
+      }
+    }
+    const built = buildQoderMessages(
+      messages,
+      prompt,
+      Array.isArray(options.tools) && options.tools.length > 0,
+      neutralizeIdentity,
+    )
+    if (neutralizeIdentity && replaced > 0) {
+      // 脱敏诊断：只报处数。绝不把 system 文本、prompt、长度或摘要写进日志。
+      this.log(`已中性化本次发往 Qoder 的 system 身份声明（${replaced} 处）；仅影响本插件的出站 system 消息，可在配置中用 neutralizeSystemIdentity 关闭`)
+    }
     template.messages = applyCacheControl(built, this.cacheControl) as unknown as unknown[]
     if (options.tools !== undefined) {
       template.tools = options.tools
