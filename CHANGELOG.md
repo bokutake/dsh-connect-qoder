@@ -2,6 +2,18 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## Unreleased
+
+### 新增
+
+- **`neutralizeSystemIdentity`：默认关闭的 opt-in，只中性化本插件发往 Qoder 的 system 身份声明。**
+  - 顶层布尔，默认 `false`，只有真正的布尔 `true` 才生效（缺席、`false`、手改的字符串 `"true"` 都读作关闭）。它是 volatile 设置：改完之后的下一条 Qoder 请求就按新值转换，不需要重启或重建客户端。
+  - 打开后，system 文本里完整的一句 `You are an AI agent powered by <name>.`（也接受 `assistant` 形态，厂商名至多 80 字符、不跨换行或 `.!?`）换成 `You are an AI assistant.`；其余文字逐字节保留，没有命中的文本原样。user / assistant / tool 消息、宿主自己的 system prompt 和其他 provider 的请求都不变，也不注册或覆盖任何 prompt section。
+  - 只在 [Qoder 适配器](src/upstream.ts) 每次出站转换时读开关并替换**这次要发出去的那份副本**（`src/upstream.ts` 的 `chatStream` → `src/messages.ts` 的 `buildQoderMessages` / `convertIncomingMessage`）；调用方传入的 `messages` 不被修改。`cache_control` 标记照旧作用于 system 的最后一个非空文本块。
+  - 命中时只记一条固定文案的日志与替换处数，不含被替换的句子、任何 prompt 文本、长度或摘要；关闭或没有命中时不记这条诊断。
+  - 这是局部规避，不承诺减少上游间歇拒绝，也不改变 `10605` 仍可能是限流或整体不可用的判断。全局关掉 `harness:identity` 并补 `personaPrefix` 的 workaround 仍是首选，见排障文档。
+  - 文档：两份 README 各新增一节配置说明与已知限制交叉链接；两份排障文档改写了「为什么不提供选项」一节并保留 `harness:identity` 没有可改文本、全局同名 section 会被拒绝的事实。`tests/system-identity.spec.ts` 覆盖默认路径逐字节不变、两态、开关切换、出站捕获与诊断脱敏。
+
 ## 1.29.0 (2026-12-18)
 
 > DSH 0.3 宿主适配由 [@kevindawn11-hash](https://github.com/kevindawn11-hash) 在 [#6](https://github.com/bokutake/dsh-connect-qoder/pull/6) 中完成。维护者复核后合并，并修正了初版图片预算与 peer 范围的回归。
@@ -141,6 +153,8 @@
     相同**，字段层面无法区分（#29 那次是真宕机：插件探针不带 system 消息，
     14 个模型全部如此）。把 `10605` 一律改判成内容策略会让真限流/真宕机既不记账号
     也不退避。而改写所有请求的 system prompt 超出 provider 的职责范围。
+
+    > 后续（见 Unreleased）：新增默认关闭、只作用于 Qoder 出站 system 的局部 `neutralizeSystemIdentity`；上面这条 1.29.0 的记录保留当时的状态。
   - **判别方法**：插件自己的探针**不带 system 消息**（`probeUserMessage`），
     所以「探针能过、真实会话过不去」本身就是内容相关的信号；「换个新会话试试」
     **不是**有效判别，那句话在每个会话里都会注入。
