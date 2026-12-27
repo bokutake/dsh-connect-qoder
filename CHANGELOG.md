@@ -2,7 +2,9 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## Unreleased
+## 1.30.0 (2026-12-27)
+
+> 由 [@kevindawn11-hash](https://github.com/kevindawn11-hash) 在 [#12](https://github.com/bokutake/dsh-connect-qoder/pull/12) 中提交。维护者复核后合并。
 
 ### 新增
 
@@ -13,6 +15,12 @@
   - 命中时只记一条固定文案的日志与替换处数，不含被替换的句子、任何 prompt 文本、长度或摘要；关闭或没有命中时不记这条诊断。
   - 这是局部规避，不承诺减少上游间歇拒绝，也不改变 `10605` 仍可能是限流或整体不可用的判断。全局关掉 `harness:identity` 并补 `personaPrefix` 的 workaround 仍是首选，见排障文档。
   - 文档：两份 README 各新增一节配置说明与已知限制交叉链接；两份排障文档改写了「为什么不提供选项」一节并保留 `harness:identity` 没有可改文本、全局同名 section 会被拒绝的事实。`tests/system-identity.spec.ts` 覆盖默认路径逐字节不变、两态、开关切换、出站捕获与诊断脱敏。
+
+### 验证与边界
+
+- `pnpm run check` 全绿：双项目 typecheck、**1635 通过 / 18 跳过**、构建通过；隐私门禁 29 项通过。
+- 开关关闭时与 1.29.0 的出站消息逐字节一致；开启时只修改 Qoder 出站副本，不写宿主全局状态。
+- 当前匹配是文本模式，不判断引号或示例上下文；因此 system 中若把该句作为示例引用，也会在开启时被替换。默认关闭，且不影响其他角色或其他 provider。
 
 ## 1.29.0 (2026-12-18)
 
